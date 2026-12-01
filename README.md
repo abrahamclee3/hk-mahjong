@@ -61,16 +61,26 @@ tests/tiles.test.js       node:test suite for tile graphics and hand examples
 - Points = 2^faan (capped at 13 faan). Discard win: discarder pays all.
   Self-draw: each other player pays all.
 - A win is only legal if faan >= the minimum you set (0 to 13, default 3).
-- Claims: win > pung > chow (chow only from the player before you).
+- Claims: win > kong / pung > chow (chow only from the player before you).
+- Kongs:
+  - Exposed kong: claim a discard while holding three of it.
+  - Concealed kong: declare four of a kind from your hand, right after drawing.
+    Other players see it with the two outer tiles face down.
+  - Added kong: add the fourth tile to one of your exposed pungs, right after drawing.
+  - Every kong draws a replacement tile from the back of the wall; winning on it
+    scores **Kong replacement**. A kong needs at least one tile left in the wall.
+  - **Robbing the kong**: an added kong can be robbed by any player who can win
+    on that tile (meeting the minimum); a concealed kong only for thirteen orphans.
+    The kong player pays as if they had discarded the tile.
+  - Kongs count as pungs for scoring; four kongs score **Eighteen arhats**.
 - Flowers are replaced automatically. A hand with the wall exhausted is a draw
   and the dealer stays.
 
-## Known limitations (v1)
+## Known limitations
 
-- Kongs are not implemented, so robbing-the-kong, kong-replacement, and
-  eighteen arhats cannot occur in play. They appear on the reference page
-  marked as not yet available.
-- Single winner per hand (no double ron).
+- Single winner per hand (no double ron); when several players can rob a kong,
+  the first seat after the kong player wins.
+- No extra kong payments (some tables pay per kong); kongs only matter through faan.
 - The AI is deliberately simple.
 - Scoring follows the faan table in `HANDS` inside `js/engine.js`. Review it against
   the table you play with; it is data, so changing it does not change logic.
