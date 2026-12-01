@@ -17,7 +17,15 @@ const HUMAN = 0;
 const AI_DELAY_MS = 350;
 const SEAT_NAMES = ['You', 'AI 1', 'AI 2', 'AI 3'];
 const HAND_NAMES = Object.fromEntries(HANDS.map((h) => [h.id, h.name]));
-const ACTION_LABELS = { selfWin: 'Win (self-draw)', win: 'Win', pung: 'Pung', pass: 'Pass' };
+const ACTION_LABELS = {
+  selfWin: 'Win (self-draw)',
+  win: 'Win',
+  kong: 'Kong',
+  concealedKong: 'Concealed kong',
+  addKong: 'Add to kong',
+  pung: 'Pung',
+  pass: 'Pass',
+};
 
 let state = null;
 const $ = (id) => document.getElementById(id);
@@ -35,6 +43,17 @@ function chip(className, label, ...content) {
   if (label) node.append(el('span', 'chip-label', label));
   node.append(...content);
   return node;
+}
+
+/**
+ * Tiles to draw for a meld. Other players' concealed kongs show the two outer
+ * tiles face down, as at a real table.
+ */
+function meldTiles(m, owner) {
+  if (m.type === 'kong' && m.concealed && owner !== HUMAN) {
+    return ['back', m.tiles[1], m.tiles[2], 'back'];
+  }
+  return m.tiles;
 }
 
 /** Seat name followed by that seat's wind tile. */
@@ -118,6 +137,8 @@ function renderStatus(v) {
 
   if (v.phase === 'over') {
     box.append(chip('phase', '', 'Hand over'));
+  } else if (v.phase === 'claim' && v.claim.kind !== 'discard') {
+    box.append(chip('phase', `${SEAT_NAMES[v.claim.discarder]} declares kong`, tileEl(v.claim.tile, { size: 'sm' })));
   } else if (v.phase === 'claim') {
     box.append(chip('phase', 'Claim on', tileEl(v.claim.tile, { size: 'sm' })));
   } else {
@@ -150,7 +171,7 @@ function renderOpponents(v) {
 
     if (v.melds[seat].length > 0) {
       const melds = el('div', 'tile-line');
-      melds.append(groupsEl(v.melds[seat].map((m) => m.tiles), { size: 'xs' }));
+      melds.append(groupsEl(v.melds[seat].map((m) => meldTiles(m, seat)), { size: 'xs' }));
       card.append(melds);
     }
     if (v.flowers[seat].length > 0) {
@@ -170,7 +191,7 @@ function renderDiscards(v) {
     row.append(seatTag(seat, v.dealer));
     const pile = el('span', 'mj-row');
     const tiles = v.discards[seat];
-    const highlightLast = v.phase === 'claim' && v.claim.discarder === seat;
+    const highlightLast = v.phase === 'claim' && v.claim.kind === 'discard' && v.claim.discarder === seat;
     tiles.forEach((tile, i) => {
       const last = highlightLast && i === tiles.length - 1;
       pile.append(tileEl(tile, { size: 'sm', className: last ? 'mj-last' : '' }));
@@ -200,7 +221,7 @@ function renderHand(v) {
   if (v.melds[HUMAN].length > 0) {
     const melds = el('div', 'tile-line');
     melds.append(el('span', 'line-label', 'Your sets'));
-    melds.append(groupsEl(v.melds[HUMAN].map((m) => m.tiles), { size: 'md' }));
+    melds.append(groupsEl(v.melds[HUMAN].map((m) => meldTiles(m, HUMAN)), { size: 'md' }));
     mine.append(melds);
   }
   if (v.flowers[HUMAN].length > 0) {
@@ -214,12 +235,18 @@ function renderHand(v) {
 
 /** Button content for a legal non-discard action: a word plus the tiles involved. */
 function actionContent(action) {
-  const parts = [ACTION_LABELS[action.type] ?? 'Chow'];
+  const robbing = state.phase === 'claim' && state.claim.kind !== 'discard';
+  const label = action.type === 'win' && robbing ? 'Win (rob the kong)' : ACTION_LABELS[action.type];
+  const parts = [label ?? 'Chow'];
   const claimTile = state.claim?.tile;
   if (action.type === 'chow') {
     parts.push(tilesEl(sortTiles([...action.tiles, claimTile]), { size: 'xs' }));
   } else if (action.type === 'pung') {
     parts.push(tilesEl([claimTile, claimTile, claimTile], { size: 'xs' }));
+  } else if (action.type === 'kong') {
+    parts.push(tilesEl([claimTile, claimTile, claimTile, claimTile], { size: 'xs' }));
+  } else if (action.type === 'concealedKong' || action.type === 'addKong') {
+    parts.push(tilesEl([action.tile, action.tile, action.tile, action.tile], { size: 'xs' }));
   } else if (action.type === 'win') {
     parts.push(tilesEl([claimTile], { size: 'xs' }));
   }
@@ -263,11 +290,15 @@ function renderResult(v) {
   if (r.draw) {
     box.append(el('h2', '', 'Wall exhausted: draw. The dealer stays.'));
   } else {
-    const how = r.selfDrawn ? 'self-draw' : `discard by ${SEAT_NAMES[r.discarder]}`;
+    const how = r.selfDrawn
+      ? 'self-draw'
+      : r.robbedKong
+        ? `robbing the kong of ${SEAT_NAMES[r.discarder]}`
+        : `discard by ${SEAT_NAMES[r.discarder]}`;
     box.append(el('h2', '', `${SEAT_NAMES[r.winner]} wins by ${how}`));
 
     const hand = el('div', 'tile-line winning-hand');
-    const melds = v.melds[r.winner].map((m) => m.tiles);
+    const melds = v.melds[r.winner].map((m) => m.tiles); // the hand is revealed, so show every tile
     if (melds.length > 0) hand.append(groupsEl(melds, { size: 'md' }));
     hand.append(tilesEl(sortTiles(r.winningHand), { size: 'md' }));
     box.append(hand);
