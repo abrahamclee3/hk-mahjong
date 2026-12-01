@@ -2,7 +2,7 @@
 // Online: always tries the network first (so updates show up immediately).
 // Offline (or network slower than NETWORK_TIMEOUT_MS): serves the cached copy.
 // Bump CACHE_VERSION whenever the list of cached files changes.
-const CACHE_VERSION = 'v3';
+const CACHE_VERSION = 'v4';
 const CACHE_NAME = `hk-mahjong-${CACHE_VERSION}`;
 const NETWORK_TIMEOUT_MS = 3000;
 
