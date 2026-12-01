@@ -65,7 +65,6 @@ export function sortTiles(tiles) {
 
 export const MAX_FAAN = 13;
 
-/** `available: false` marks hands that need kongs, which v1 does not yet play. */
 export const HANDS = [
   { id: 'chickenHand', name: 'Chicken hand', category: 'Basic', faan: 0,
     description: 'A winning hand with no scoring elements at all.',
@@ -122,7 +121,7 @@ export const HANDS = [
     description: 'Three concealed pungs or kongs.',
     example: '3 Char x3 (closed), 6 Dot x3 (closed), North x3 (closed)' },
   { id: 'fourConcealedPungs', name: 'Four concealed pungs', category: 'Concealment', faan: 13, limit: true,
-    description: 'Four concealed pungs. Scores the 13 faan limit.',
+    description: 'Four concealed pungs (or concealed kongs). Scores the 13 faan limit.',
     example: 'Four closed pungs and a pair' },
 
   { id: 'lastTileDraw', name: 'Last tile from the wall', category: 'Situational', faan: 1,
@@ -131,10 +130,11 @@ export const HANDS = [
   { id: 'lastDiscard', name: 'Last discard', category: 'Situational', faan: 1,
     description: 'Win on the final discard of the hand.',
     example: 'Win on the last tile discarded before the wall runs out' },
-  { id: 'robbingKong', name: 'Robbing the kong', category: 'Situational', faan: 1, available: false,
-    description: 'Win on a tile another player adds to a pung to form a kong.',
+  { id: 'robbingKong', name: 'Robbing the kong', category: 'Situational', faan: 1,
+    description: 'Win on a tile another player adds to a pung to form a kong. The kong player pays. '
+      + 'A concealed kong can only be robbed for thirteen orphans.',
     example: 'Opponent adds a tile to an exposed pung; you win on it' },
-  { id: 'kongReplacement', name: 'Kong replacement', category: 'Situational', faan: 1, available: false,
+  { id: 'kongReplacement', name: 'Kong replacement', category: 'Situational', faan: 1,
     description: 'Win on the replacement tile drawn after declaring a kong.',
     example: 'Declare a kong, win on the replacement draw' },
 
@@ -163,7 +163,7 @@ export const HANDS = [
   { id: 'nineGates', name: 'Nine gates', category: 'Limit', faan: 13, limit: true,
     description: 'One suit, 1112345678999 plus any one tile of that suit.',
     example: '1 1 1 2 3 4 5 6 7 8 9 9 9 plus any Bam' },
-  { id: 'eighteenArhats', name: 'Eighteen arhats', category: 'Limit', faan: 13, limit: true, available: false,
+  { id: 'eighteenArhats', name: 'Eighteen arhats', category: 'Limit', faan: 13, limit: true,
     description: 'Four kongs and a pair.',
     example: 'Four kongs and a pair' },
   { id: 'heavenlyHand', name: 'Heavenly hand', category: 'Limit', faan: 13, limit: true,
@@ -477,9 +477,20 @@ export function payoutTable() {
 /*
  * Game state (plain JSON, no DOM):
  *   phase: 'discard' (turn player must discard) | 'claim' (others respond) | 'over'
- *   claim: { tile, discarder, pending: seats yet to respond, responses: {seat: action} } | null
+ *   claim: { kind, tile, discarder, pending: seats yet to respond, responses: {seat: action} } | null
+ *     kind 'discard':       others may win / kong / pung / chow the discarded tile
+ *     kind 'addKong':       others may rob the tile added to an exposed pung
+ *     kind 'concealedKong': others may rob a concealed kong (thirteen orphans only)
+ *     For kong kinds, `discarder` is the seat declaring the kong (it pays if robbed),
+ *     and `pending` only lists seats that can legally rob.
  *   justDrew: true when the turn player may declare a self-draw win
+ *   replacementDraw: true when the turn player's last draw was a kong replacement
  * Seats are 0..3. Seat 0 is the human in the UI.
+ *
+ * Kongs: exposed (claim a discard while holding three), concealed (hold four on
+ * your turn), or added (add the fourth tile to your exposed pung on your turn).
+ * Each kong draws a replacement tile from the back of the wall. A kong needs at
+ * least one tile left in the wall.
  */
 
 const clone = (value) => JSON.parse(JSON.stringify(value));
@@ -517,6 +528,7 @@ export function createGame({
     totalDiscards: 0,
     lastDrawWasLast: false,
     discardWasLast: false,
+    replacementDraw: false,
     result: null,
   };
   for (let i = 0; i < 13; i += 1) {
@@ -544,7 +556,27 @@ function drawTile(s, seat) {
   s.hands[seat].push(s.wall.shift());
   replaceFlowers(s, seat);
   s.lastDrawWasLast = s.wall.length === 0;
+  s.replacementDraw = false;
   return true;
+}
+
+/** Kong replacement: draw from the back of the wall. Callers ensure the wall is not empty. */
+function drawReplacement(s, seat) {
+  s.hands[seat].push(s.wall.pop());
+  replaceFlowers(s, seat);
+  s.lastDrawWasLast = s.wall.length === 0;
+  s.replacementDraw = true;
+}
+
+/** Remove `n` copies of `tile` from a hand in place. */
+function removeFromHand(hand, tile, n) {
+  for (let i = 0; i < n; i += 1) hand.splice(hand.indexOf(tile), 1);
+}
+
+/** True while other players may rob a kong that is being declared. */
+function isRobWindow(s) {
+  return s.phase === 'claim' && Boolean(s.claim)
+    && (s.claim.kind === 'addKong' || s.claim.kind === 'concealedKong');
 }
 
 function startTurn(s, seat) {
@@ -578,6 +610,7 @@ function endExhaustive(s) {
 }
 
 function buildCtx(s, seat, selfDrawn) {
+  const robbing = !selfDrawn && isRobWindow(s);
   return {
     seat,
     selfDrawn,
@@ -585,9 +618,11 @@ function buildCtx(s, seat, selfDrawn) {
     prevailingWind: s.prevailingWind,
     flowers: s.flowers[seat],
     lastTile: selfDrawn && s.lastDrawWasLast,
-    lastDiscard: !selfDrawn && s.discardWasLast,
-    heavenly: selfDrawn && seat === s.dealer && s.totalDiscards === 0,
-    earthly: !selfDrawn && seat !== s.dealer && s.totalDiscards === 1,
+    lastDiscard: !selfDrawn && !robbing && s.discardWasLast,
+    robbingKong: robbing,
+    kongReplacement: selfDrawn && Boolean(s.replacementDraw),
+    heavenly: selfDrawn && seat === s.dealer && s.totalDiscards === 0 && s.melds[seat].length === 0,
+    earthly: !selfDrawn && !robbing && seat !== s.dealer && s.totalDiscards === 1,
   };
 }
 
@@ -619,10 +654,18 @@ export function chowOptions(hand, tile) {
     .filter(([a, b]) => hand.includes(a) && hand.includes(b));
 }
 
-/** Legal actions for a seat in the current state. */
+/**
+ * Legal actions for a seat in the current state.
+ * Turn player: selfWin, concealedKong {tile}, addKong {tile}, discard {tile}.
+ * Claiming a discard: win, kong, pung, chow {tiles}, pass.
+ * Robbing a kong: win, pass.
+ */
 export function getLegalActions(state, seat) {
   if (state.phase === 'discard' && state.turn === seat) {
-    const actions = [...new Set(state.hands[seat])].map((tile) => ({ type: 'discard', tile }));
+    const actions = [
+      ...kongActions(state, seat),
+      ...[...new Set(state.hands[seat])].map((tile) => ({ type: 'discard', tile })),
+    ];
     if (state.justDrew && winFor(state, seat, state.hands[seat], true)) {
       actions.unshift({ type: 'selfWin' });
     }
@@ -634,13 +677,45 @@ export function getLegalActions(state, seat) {
   return [];
 }
 
+/** Concealed and added kongs the turn player may declare (only right after a draw). */
+function kongActions(s, seat) {
+  if (!s.justDrew || s.wall.length === 0) return [];
+  const hand = s.hands[seat];
+  const counts = countTiles(hand);
+  const actions = [];
+  if (s.melds[seat].length < 4) {
+    for (const tile of KINDS) {
+      if (counts[tile] === 4) actions.push({ type: 'concealedKong', tile });
+    }
+  }
+  for (const m of s.melds[seat]) {
+    if (m.type === 'pung' && !m.concealed && counts[m.tiles[0]] >= 1) {
+      actions.push({ type: 'addKong', tile: m.tiles[0] });
+    }
+  }
+  return actions;
+}
+
+/** Winning result if `seat` may rob the kong in the current rob window; otherwise null. */
+function robWin(s, seat) {
+  const r = winFor(s, seat, [...s.hands[seat], s.claim.tile], false);
+  if (!r) return null;
+  if (s.claim.kind === 'concealedKong' && !r.items.some((i) => i.id === 'thirteenOrphans')) return null;
+  return r;
+}
+
 function claimActions(s, seat) {
+  if (isRobWindow(s)) {
+    return robWin(s, seat) ? [{ type: 'win' }, { type: 'pass' }] : [{ type: 'pass' }];
+  }
   const tile = s.claim.tile;
   const hand = s.hands[seat];
   const canMeld = s.melds[seat].length < 4;
+  const held = hand.filter((t) => t === tile).length;
   const actions = [];
   if (winFor(s, seat, [...hand, tile], false)) actions.push({ type: 'win' });
-  if (canMeld && hand.filter((t) => t === tile).length >= 2) actions.push({ type: 'pung' });
+  if (canMeld && held >= 3 && s.wall.length > 0) actions.push({ type: 'kong' });
+  if (canMeld && held >= 2) actions.push({ type: 'pung' });
   if (canMeld && seat === nextSeat(s.claim.discarder)) {
     for (const tiles of chowOptions(hand, tile)) actions.push({ type: 'chow', tiles });
   }
@@ -650,7 +725,7 @@ function claimActions(s, seat) {
 
 function sameAction(a, b) {
   if (a.type !== b.type) return false;
-  if (a.type === 'discard') return a.tile === b.tile;
+  if (a.type === 'discard' || a.type === 'concealedKong' || a.type === 'addKong') return a.tile === b.tile;
   if (a.type === 'chow') return sortTiles(a.tiles).join() === sortTiles(b.tiles).join();
   return true;
 }
@@ -672,6 +747,12 @@ export function applyAction(state, seat, action) {
     case 'selfWin':
       finishWin(s, seat, true, null, null);
       break;
+    case 'concealedKong':
+      declareConcealedKong(s, seat, action.tile);
+      break;
+    case 'addKong':
+      declareAddKong(s, seat, action.tile);
+      break;
     default: {
       s.claim.pending = s.claim.pending.filter((x) => x !== seat);
       if (action.type !== 'pass') {
@@ -685,6 +766,58 @@ export function applyAction(state, seat, action) {
   return s;
 }
 
+function declareConcealedKong(s, seat, tile) {
+  removeFromHand(s.hands[seat], tile, 4);
+  s.melds[seat].push({ type: 'kong', tiles: [tile, tile, tile, tile], concealed: true });
+  openRobWindow(s, seat, tile, 'concealedKong');
+}
+
+function declareAddKong(s, seat, tile) {
+  removeFromHand(s.hands[seat], tile, 1);
+  const pung = s.melds[seat].find((m) => m.type === 'pung' && !m.concealed && m.tiles[0] === tile);
+  pung.type = 'kong';
+  pung.tiles.push(tile);
+  openRobWindow(s, seat, tile, 'addKong');
+}
+
+/**
+ * The kong is shown on the table immediately (so every tile stays accounted for).
+ * Seats that can legally rob it get to respond; if none can, the kong completes now.
+ */
+function openRobWindow(s, seat, tile, kind) {
+  s.justDrew = false;
+  s.phase = 'claim';
+  s.claim = { kind, tile, discarder: seat, pending: [], responses: {} };
+  s.claim.pending = [1, 2, 3].map((offset) => (seat + offset) % 4).filter((x) => robWin(s, x));
+  if (s.claim.pending.length === 0) completeKong(s, seat);
+}
+
+/** Finish a declared kong: the declarer draws a replacement and continues the turn. */
+function completeKong(s, seat) {
+  s.claim = null;
+  s.phase = 'discard';
+  s.turn = seat;
+  drawReplacement(s, seat);
+  s.justDrew = true;
+}
+
+/** Undo a robbed kong and treat the robbed tile as discarded by the kong player. */
+function robKong(s, winner) {
+  const { tile, discarder: kongSeat, kind } = s.claim;
+  const melds = s.melds[kongSeat];
+  if (kind === 'addKong') {
+    const kong = melds.find((m) => m.type === 'kong' && !m.concealed && m.tiles[0] === tile);
+    kong.type = 'pung';
+    kong.tiles.pop();
+  } else {
+    const idx = melds.findIndex((m) => m.type === 'kong' && m.concealed && m.tiles[0] === tile);
+    melds.splice(idx, 1);
+    s.hands[kongSeat].push(tile, tile, tile);
+  }
+  s.discards[kongSeat].push(tile);
+  finishWin(s, winner, false, tile, kongSeat);
+}
+
 function discard(s, seat, tile) {
   const hand = s.hands[seat];
   hand.splice(hand.indexOf(tile), 1);
@@ -693,8 +826,10 @@ function discard(s, seat, tile) {
   s.lastDiscard = { tile, seat };
   s.discardWasLast = s.wall.length === 0;
   s.justDrew = false;
+  s.replacementDraw = false;
   s.phase = 'claim';
   s.claim = {
+    kind: 'discard',
     tile,
     discarder: seat,
     pending: [1, 2, 3].map((offset) => (seat + offset) % 4),
@@ -702,19 +837,33 @@ function discard(s, seat, tile) {
   };
 }
 
-/** Resolve all claims for a discard. Priority: win > pung > chow. */
+/**
+ * Resolve all claims. Discard: win > kong/pung > chow (first seat after the
+ * discarder wins ties). Rob window: the first robber wins, otherwise the kong completes.
+ */
 function resolveClaims(s) {
   const { tile, discarder, responses } = s.claim;
   const order = [1, 2, 3].map((offset) => (discarder + offset) % 4);
 
   const winner = order.find((x) => responses[x]?.type === 'win');
+  if (isRobWindow(s)) {
+    if (winner !== undefined) robKong(s, winner);
+    else completeKong(s, discarder);
+    return;
+  }
   if (winner !== undefined) {
     finishWin(s, winner, false, tile, discarder);
     return;
   }
-  const puncher = order.find((x) => responses[x]?.type === 'pung');
+  const puncher = order.find((x) => responses[x]?.type === 'pung' || responses[x]?.type === 'kong');
   if (puncher !== undefined) {
-    meld(s, puncher, 'pung', [tile, tile, tile], [tile, tile], discarder);
+    if (responses[puncher].type === 'kong') {
+      meld(s, puncher, 'kong', [tile, tile, tile, tile], [tile, tile, tile], discarder);
+      drawReplacement(s, puncher);
+      s.justDrew = true;
+    } else {
+      meld(s, puncher, 'pung', [tile, tile, tile], [tile, tile], discarder);
+    }
     return;
   }
   const chower = order.find((x) => responses[x]?.type === 'chow');
@@ -740,6 +889,7 @@ function meld(s, seat, type, meldTiles, fromHand, discarder) {
 }
 
 function finishWin(s, seat, selfDrawn, tile, discarder) {
+  const robbedKong = !selfDrawn && isRobWindow(s);
   const winningHand = selfDrawn ? [...s.hands[seat]] : [...s.hands[seat], tile];
   const r = scoreWin({ concealed: winningHand, melds: s.melds[seat] }, buildCtx(s, seat, selfDrawn));
   const deltas = settle({ winner: seat, discarder, faan: r.faan, selfDrawn });
@@ -750,6 +900,7 @@ function finishWin(s, seat, selfDrawn, tile, discarder) {
     draw: false,
     winner: seat,
     selfDrawn,
+    robbedKong,
     discarder: selfDrawn ? null : discarder,
     tile: selfDrawn ? null : tile,
     faan: r.faan,
@@ -810,6 +961,7 @@ export function getPlayerView(state, seat) {
     lastDiscard: state.lastDiscard ? { ...state.lastDiscard } : null,
     claim: state.claim
       ? {
+          kind: state.claim.kind || 'discard',
           tile: state.claim.tile,
           discarder: state.claim.discarder,
           pending: [...state.claim.pending],
@@ -843,12 +995,17 @@ export function chooseAction(view, legal) {
   const mySeatWind = seatWind(view.seat, view.dealer);
   const plan = chooseHandPlan(view, mySeatWind);
 
-  // 2. Claim evaluation (Pung / Chow)
+  // 2. Claim evaluation (Kong / Pung / Chow). Rob windows only offer win or pass.
   if (view.phase === 'claim') {
+    if (view.claim.kind !== 'discard') return pick('pass') || legal[0];
     return decideClaim(view, legal, unseen, plan, mySeatWind);
   }
 
-  // 3. Discard evaluation
+  // 3. Declare a concealed or added kong when it does not slow the hand down
+  const kong = decideKong(view, legal, plan);
+  if (kong) return kong;
+
+  // 4. Discard evaluation
   const discards = legal.filter((a) => a.type === 'discard');
   if (discards.length <= 1) return discards[0] || legal[0];
 
@@ -1153,11 +1310,59 @@ function evaluatePostDiscard(hand13, meldList, view, unseen, allowOrphans) {
 // Claim Decision (Pung / Chow)
 // ------------------------------------------------------------
 
+/**
+ * Concealed / added kong on our own turn. A kong costs nothing when the tiles are
+ * not needed elsewhere (shanten does not rise) and earns a free replacement draw.
+ * Added kongs are skipped when an opponent looks close to winning (robbing risk).
+ */
+function decideKong(view, legal, plan) {
+  if (plan.type === 'orphans') return null;
+  if (!legal.some((a) => a.type === 'concealedKong' || a.type === 'addKong')) return null;
+  const myMelds = view.melds[view.seat];
+  if (calculateShanten(view.myHand, myMelds.length, false) < 0) return null; // complete but below minimum
+  // A kong is like discarding its tiles and then drawing for free, so compare with the best discard.
+  const bestDiscard = Math.min(
+    ...[...new Set(view.myHand)].map((t) => calculateShanten(removeTiles(view.myHand, [t]), myMelds.length, false)),
+  );
+  const threat = assessTableThreat(view);
+
+  for (const action of legal) {
+    if (action.type === 'concealedKong') {
+      const after = removeTiles(view.myHand, [action.tile, action.tile, action.tile, action.tile]);
+      if (calculateShanten(after, myMelds.length + 1, false) <= bestDiscard) return action;
+    } else if (action.type === 'addKong') {
+      if (threat >= 2.2) continue;
+      const after = removeTiles(view.myHand, [action.tile]);
+      if (calculateShanten(after, myMelds.length, false) <= bestDiscard) return action;
+    }
+  }
+  return null;
+}
+
+/**
+ * Exposed kong on a discard. Holding three already counts as a set, so the kong
+ * only adds a replacement draw; take it unless it would open a concealed hand
+ * that the plan does not want opened.
+ */
+function shouldClaimKong(view, tile, plan, mySeatWind) {
+  if (plan.type === 'orphans') return false;
+  const myMelds = view.melds[view.seat];
+  const alreadyOpen = myMelds.some((m) => !m.concealed);
+  const current = calculateShanten(view.myHand, myMelds.length, false);
+  const after = removeTiles(view.myHand, [tile, tile, tile]);
+  if (calculateShanten(after, myMelds.length + 1, false) > current) return false;
+  if (alreadyOpen) return true;
+  return isClaimAlignedWithPlan({ type: 'pung' }, tile, view, plan, mySeatWind);
+}
+
 function decideClaim(view, legal, unseen, plan, mySeatWind) {
   const pass = legal.find((a) => a.type === 'pass') || legal[0];
   if (plan.type === 'orphans') return pass;
 
   const tile = view.claim.tile;
+  const kongAction = legal.find((a) => a.type === 'kong');
+  if (kongAction && shouldClaimKong(view, tile, plan, mySeatWind)) return kongAction;
+
   const myMelds = view.melds[view.seat];
   const currentShanten = calculateShanten(view.myHand, myMelds.length, false);
 
