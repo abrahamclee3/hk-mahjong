@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Hands &amp; Points</title>
+  <meta name="theme-color" content="#1b5e3b" />
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png" />
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+  <header>
+    <h1>Hands &amp; Points</h1>
+    <nav><a href="index.html">Back to game</a></nav>
+  </header>
+
+  <section class="tile-guide">
+    <h2>Tile guide</h2>
+    <div id="tile-guide"></div>
+  </section>
+
+  <section class="filters">
+    <label>Faan
+      <select id="faan-filter"></select>
+    </label>
+    <label>Search
+      <input id="search" type="search" placeholder="e.g. dragon" />
+    </label>
+  </section>
+
+  <section id="hands"></section>
+
+  <section class="payout">
+    <h2>Faan to points</h2>
+    <table>
+      <thead>
+        <tr><th>Faan</th><th>Points</th></tr>
+      </thead>
+      <tbody id="payout"></tbody>
+    </table>
+  </section>
+
+  <script type="module" src="js/hands-page.js"></script>
+  <script type="module" src="js/pwa.js"></script>
+</body>
+</html>

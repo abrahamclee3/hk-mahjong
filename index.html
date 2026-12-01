@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Hong Kong Mahjong</title>
+  <meta name="theme-color" content="#1b5e3b" />
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="HK Mahjong" />
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+  <header>
+    <h1>Hong Kong Mahjong</h1>
+    <nav><a href="hands.html">Hands &amp; Points</a></nav>
+  </header>
+
+  <section class="controls">
+    <label>Minimum faan to win
+      <select id="min-faan"></select>
+    </label>
+    <button id="new-game" type="button">New game</button>
+    <button id="next-hand" type="button" hidden>Next hand</button>
+  </section>
+
+  <div id="status" class="status"></div>
+
+  <section id="opponents" class="opponents"></section>
+
+  <section class="discards">
+    <h2>Discards</h2>
+    <div id="discards"></div>
+  </section>
+
+  <section class="my-area">
+    <h2>Your hand</h2>
+    <div id="my-melds"></div>
+    <div id="my-hand" class="hand"></div>
+    <div id="warning" class="warning"></div>
+    <div id="actions" class="actions"></div>
+  </section>
+
+  <section id="result" class="result" hidden></section>
+
+  <script type="module" src="js/app.js"></script>
+  <script type="module" src="js/pwa.js"></script>
+</body>
+</html>
