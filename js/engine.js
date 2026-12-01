@@ -820,18 +820,14 @@ export function getPlayerView(state, seat) {
   };
 }
 
+
 // ============================================================
-// Simple AI
+// Smart AI (Shanten + Ukeire + HK Faan Planner + Defense)
 // ============================================================
 
 /**
- * Simple AI. It only uses its own view and the legal action list, so it can
- * never see other players' concealed tiles.
- *
- * Priority:
- *   1. Declare any legal win.
- *   2. In a claim: pung honors only; otherwise pass.
- *   3. In discard: discard the tile that contributes least to the hand.
+ * Smart HK Mahjong AI. Uses only `getPlayerView` and `legal` actions
+ * (strictly no wall or opponent hand peeking, deterministic).
  *
  * @param {ReturnType<typeof getPlayerView>} view
  * @param {{type:string, tile?:string, tiles?:string[]}[]} legal
@@ -839,34 +835,592 @@ export function getPlayerView(state, seat) {
 export function chooseAction(view, legal) {
   const pick = (type) => legal.find((a) => a.type === type);
 
+  // 1. Always take a legal win
   const win = pick('selfWin') || pick('win');
   if (win) return win;
 
+  const unseen = getUnseenCounts(view);
+  const mySeatWind = seatWind(view.seat, view.dealer);
+  const plan = chooseHandPlan(view, mySeatWind);
+
+  // 2. Claim evaluation (Pung / Chow)
   if (view.phase === 'claim') {
-    const pung = pick('pung');
-    if (pung && isHonor(view.claim.tile)) return pung;
-    return pick('pass') || legal[0];
+    return decideClaim(view, legal, unseen, plan, mySeatWind);
   }
 
+  // 3. Discard evaluation
   const discards = legal.filter((a) => a.type === 'discard');
-  if (discards.length === 0) return legal[0];
-  return discards.reduce((best, a) =>
-    keepScore(view.myHand, a.tile) < keepScore(view.myHand, best.tile) ? a : best,
-  );
+  if (discards.length <= 1) return discards[0] || legal[0];
+
+  return decideDiscard(view, discards, unseen, plan, mySeatWind);
 }
 
-/** Higher means more useful to keep. */
-function keepScore(hand, tile) {
-  let score = hand.filter((t) => t === tile).length * 3;
-  if (isNumbered(tile)) {
-    const rank = rankOf(tile);
-    const suit = tile[0];
-    for (const offset of [-2, -1, 1, 2]) {
-      const r = rank + offset;
-      if (r >= 1 && r <= 9 && hand.includes(`${suit}${r}`)) {
-        score += Math.abs(offset) === 1 ? 2 : 1;
+// ------------------------------------------------------------
+// Visibility & Value Helpers
+// ------------------------------------------------------------
+
+/** Count how many copies of each tile kind remain unseen to this seat. */
+function getUnseenCounts(view) {
+  const unseen = {};
+  for (const k of KINDS) unseen[k] = 4;
+
+  const markSeen = (t) => {
+    if (unseen[t] !== undefined) unseen[t] = Math.max(0, unseen[t] - 1);
+  };
+
+  for (const t of view.myHand) markSeen(t);
+  for (const seatMelds of view.melds) {
+    for (const m of seatMelds) {
+      for (const t of m.tiles) markSeen(t);
+    }
+  }
+  for (const seatDiscards of view.discards) {
+    for (const t of seatDiscards) markSeen(t);
+  }
+  return unseen;
+}
+
+/** Faan value of a pung of `tile` for this player (0, 1, or 2). */
+function honorPungFaan(tile, mySeatWind, prevailingWind) {
+  if (isDragon(tile)) return 1;
+  let f = 0;
+  if (tile === mySeatWind) f += 1;
+  if (tile === prevailingWind) f += 1;
+  return f;
+}
+
+/** Guaranteed faan from flowers currently held. */
+function flowerFaan(flowers, seat) {
+  let f = 0;
+  const own = [`f${seat + 1}`, `f${seat + 5}`];
+  for (const fl of flowers) if (own.includes(fl)) f += 1;
+  if (['f1', 'f2', 'f3', 'f4'].every((fl) => flowers.includes(fl))) f += 2;
+  if (['f5', 'f6', 'f7', 'f8'].every((fl) => flowers.includes(fl))) f += 2;
+  if (flowers.length === 0) f += 1; // No flowers is 1 faan (lost if we draw one later, but good baseline)
+  return f;
+}
+
+// ------------------------------------------------------------
+// Hand Faan Strategy Planner
+// ------------------------------------------------------------
+
+/**
+ * Pick a high-level scoring archetype so the AI doesn't open its hand
+ * into an unwinnable < minFaan hand.
+ *
+ * Archetypes:
+ *  - 'flush': Mixed One Suit (3 faan) or Pure One Suit (7 faan)
+ *  - 'allPungs': All Pungs (3 faan)
+ *  - 'orphans': Thirteen Orphans (13 faan)
+ *  - 'standard': Chows/Pungs + Value Honors / Flowers / Concealed
+ */
+function chooseHandPlan(view, mySeatWind) {
+  const myMelds = view.melds[view.seat];
+  const allTiles = [...view.myHand, ...myMelds.flatMap((m) => m.tiles)];
+  const counts = countTiles(allTiles);
+  const exposed = myMelds.some((m) => !m.concealed);
+
+  // Thirteen Orphans check (concealed only, 9+ distinct orphans)
+  if (!exposed && myMelds.length === 0) {
+    const distinctOrphans = ORPHANS.filter((k) => (counts[k] || 0) >= 1).length;
+    if (distinctOrphans >= 9) {
+      return { type: 'orphans', targetSuit: null, canOpenSafely: false };
+    }
+  }
+
+  // Suit distribution for Flush (Mixed One Suit = 3 faan, Pure = 7 faan)
+  const meldedSuits = new Set(
+    myMelds.flatMap((m) => m.tiles).filter(isNumbered).map(suitOf),
+  );
+  const honorsCount = allTiles.filter(isHonor).length;
+
+  let bestSuit = null;
+  let bestSuitCount = 0;
+  for (const s of SUITS) {
+    if (meldedSuits.size > 0 && !meldedSuits.has(s)) continue;
+    const c = allTiles.filter((t) => suitOf(t) === s).length;
+    if (c > bestSuitCount) {
+      bestSuitCount = c;
+      bestSuit = s;
+    }
+  }
+
+  // Commit to flush if only <=1 melded suit and 9+ tiles already fit (suit + honors)
+  if (bestSuit && meldedSuits.size <= 1 && bestSuitCount + honorsCount >= 10 && bestSuitCount >= 6) {
+    return { type: 'flush', targetSuit: bestSuit, canOpenSafely: view.minFaan <= 3 };
+  }
+
+  // Check All Pungs (3 faan): no chows in melds, and 4+ pairs/trips in hand+melds
+  const hasChowMeld = myMelds.some((m) => m.type === 'chow');
+  const pairOrBetter = KINDS.filter((k) => (counts[k] || 0) >= 2).length;
+  const tripsOrBetter = KINDS.filter((k) => (counts[k] || 0) >= 3).length;
+  if (!hasChowMeld && (pairOrBetter >= 5 || (pairOrBetter >= 4 && tripsOrBetter >= 2))) {
+    return { type: 'allPungs', targetSuit: bestSuit, canOpenSafely: view.minFaan <= 3 };
+  }
+
+  // Estimate guaranteed faan if we open our hand right now
+  let guaranteedFaan = flowerFaan(view.flowers[view.seat], view.seat);
+  for (const m of myMelds) {
+    if (m.type !== 'chow') {
+      guaranteedFaan += honorPungFaan(m.tiles[0], mySeatWind, view.prevailingWind);
+    }
+  }
+  for (const k of KINDS) {
+    if ((view.myHand.filter((t) => t === k).length) >= 3) {
+      guaranteedFaan += honorPungFaan(k, mySeatWind, view.prevailingWind);
+    }
+  }
+
+  return {
+    type: 'standard',
+    targetSuit: bestSuit,
+    guaranteedFaan,
+    canOpenSafely: guaranteedFaan >= view.minFaan,
+  };
+}
+
+// ------------------------------------------------------------
+// Shanten Calculator (Exact DFS for 4 sets + 1 pair & Orphans)
+// ------------------------------------------------------------
+
+/**
+ * Calculate minimum shanten for `concealed` tiles given `meldCount` existing melds.
+ * Returns -1 for a complete hand, 0 for tenpai (1 tile away), 1 for iishanten, etc.
+ */
+function calculateShanten(concealed, meldCount, allowOrphans = false) {
+  const counts = new Array(34).fill(0);
+  for (const t of concealed) {
+    const idx = KINDS.indexOf(t);
+    if (idx !== -1) counts[idx] += 1;
+  }
+
+  const needMelds = 4 - meldCount;
+  let best = standardShanten(counts, needMelds);
+
+  if (allowOrphans && meldCount === 0) {
+    best = Math.min(best, orphansShanten(concealed));
+  }
+  return best;
+}
+
+function orphansShanten(concealed) {
+  const counts = countTiles(concealed);
+  let unique = 0;
+  let hasPair = false;
+  for (const k of ORPHANS) {
+    if ((counts[k] || 0) >= 1) unique += 1;
+    if ((counts[k] || 0) >= 2) hasPair = true;
+  }
+  return 13 - unique - (hasPair ? 1 : 0);
+}
+
+function standardShanten(counts, needMelds) {
+  let minShanten = 8;
+
+  function dfs(idx, melds, taatsu, pairs) {
+    // Prune if even converting every remaining tile optimally cannot beat minShanten
+    const usableTaatsu = Math.min(taatsu, needMelds - melds);
+    const current = 2 * (needMelds - melds) - usableTaatsu - (pairs > 0 ? 1 : 0);
+    if (current < minShanten) minShanten = current;
+    if (minShanten <= -1) return;
+
+    // Advance to next non-empty kind
+    while (idx < 34 && counts[idx] === 0) idx += 1;
+    if (idx >= 34) return;
+
+    const c = counts[idx];
+    const isNum = idx < 27;
+    const rank = isNum ? (idx % 9) + 1 : 0;
+
+    // 1. Try Pung (complete meld)
+    if (c >= 3 && melds < needMelds) {
+      counts[idx] -= 3;
+      dfs(idx, melds + 1, taatsu, pairs);
+      counts[idx] += 3;
+    }
+
+    // 2. Try Chow (complete meld)
+    if (isNum && rank <= 7 && melds < needMelds && counts[idx + 1] > 0 && counts[idx + 2] > 0) {
+      counts[idx] -= 1;
+      counts[idx + 1] -= 1;
+      counts[idx + 2] -= 1;
+      dfs(idx, melds + 1, taatsu, pairs);
+      counts[idx] += 1;
+      counts[idx + 1] += 1;
+      counts[idx + 2] += 1;
+    }
+
+    // 3. Try Pair (head or taatsu)
+    if (c >= 2) {
+      counts[idx] -= 2;
+      if (pairs === 0) {
+        dfs(idx, melds, taatsu, 1);
+      } else if (melds + taatsu < needMelds) {
+        dfs(idx, melds, taatsu + 1, pairs);
+      }
+      counts[idx] += 2;
+    }
+
+    // 4. Try 2-tile sequence taatsu (adjacent e.g. 2-3, or gutshot e.g. 2-4)
+    if (isNum && melds + taatsu < needMelds) {
+      if (rank <= 8 && counts[idx + 1] > 0) {
+        counts[idx] -= 1;
+        counts[idx + 1] -= 1;
+        dfs(idx, melds, taatsu + 1, pairs);
+        counts[idx] += 1;
+        counts[idx + 1] += 1;
+      }
+      if (rank <= 7 && counts[idx + 2] > 0) {
+        counts[idx] -= 1;
+        counts[idx + 2] -= 1;
+        dfs(idx, melds, taatsu + 1, pairs);
+        counts[idx] += 1;
+        counts[idx + 2] += 1;
+      }
+    }
+
+    // 5. Treat one copy of `idx` as isolated and move on
+    const saved = counts[idx];
+    counts[idx] = 0;
+    dfs(idx + 1, melds, taatsu, pairs);
+    counts[idx] = saved;
+  }
+
+  dfs(0, 0, 0, 0);
+  return minShanten;
+}
+
+// ------------------------------------------------------------
+// Ukeire (Tile Acceptance) & Tenpai Faan Check
+// ------------------------------------------------------------
+
+/**
+ * Evaluate a 13-tile (or 3n+1) waiting hand after discarding a tile.
+ * Returns { shanten, ukeire, validWinTiles } where:
+ *  - ukeire: total unseen tiles that reduce shanten
+ *  - validWinTiles: if shanten === 0, unseen tiles that actually meet minFaan
+ */
+function evaluatePostDiscard(hand13, meldList, view, unseen, allowOrphans) {
+  const meldCount = meldList.length;
+  const shanten = calculateShanten(hand13, meldCount, allowOrphans);
+
+  let ukeire = 0;
+  let validWinTiles = 0;
+  let totalFaanPotential = 0;
+
+  for (const k of KINDS) {
+    const left = unseen[k] || 0;
+    if (left === 0) continue;
+
+    const nextHand = [...hand13, k];
+    const nextShanten = calculateShanten(nextHand, meldCount, allowOrphans);
+
+    if (nextShanten < shanten) {
+      ukeire += left;
+
+      // If this puts us at a complete hand (-1), check if it actually scores >= minFaan!
+      if (shanten === 0) {
+        const ctxSelf = {
+          seat: view.seat,
+          selfDrawn: true,
+          seatWind: seatWind(view.seat, view.dealer),
+          prevailingWind: view.prevailingWind,
+          flowers: view.flowers[view.seat],
+        };
+        const ctxDisc = { ...ctxSelf, selfDrawn: false };
+        const winSelf = scoreWin({ concealed: nextHand, melds: meldList }, ctxSelf);
+        const winDisc = scoreWin({ concealed: nextHand, melds: meldList }, ctxDisc);
+
+        const discOk = winDisc && winDisc.faan >= view.minFaan;
+        const selfOk = winSelf && winSelf.faan >= view.minFaan;
+
+        if (discOk) {
+          validWinTiles += left;
+          totalFaanPotential += left * pointsForFaan(winDisc.faan);
+        } else if (selfOk) {
+          // Self-draw only (e.g. needs concealedSelfDrawn 3 faan): discount acceptance
+          validWinTiles += left * 0.35;
+          totalFaanPotential += left * 0.35 * pointsForFaan(winSelf.faan);
+        }
       }
     }
   }
-  return score;
+
+  return { shanten, ukeire, validWinTiles, totalFaanPotential };
+}
+
+// ------------------------------------------------------------
+// Claim Decision (Pung / Chow)
+// ------------------------------------------------------------
+
+function decideClaim(view, legal, unseen, plan, mySeatWind) {
+  const pass = legal.find((a) => a.type === 'pass') || legal[0];
+  if (plan.type === 'orphans') return pass;
+
+  const tile = view.claim.tile;
+  const myMelds = view.melds[view.seat];
+  const currentShanten = calculateShanten(view.myHand, myMelds.length, false);
+
+  let bestAction = pass;
+  let bestScore = -Infinity;
+
+  for (const action of legal) {
+    if (action.type !== 'pung' && action.type !== 'chow') continue;
+
+    // Filter out claims that break our scoring plan or lock us below minFaan
+    if (!isClaimAlignedWithPlan(action, tile, view, plan, mySeatWind)) continue;
+
+    const usedFromHand = action.type === 'pung' ? [tile, tile] : action.tiles;
+    const remaining = removeTiles(view.myHand, usedFromHand);
+    const newMeld = {
+      type: action.type,
+      tiles: action.type === 'pung' ? [tile, tile, tile] : sortTiles([...action.tiles, tile]),
+      concealed: false,
+    };
+    const nextMelds = [...myMelds, newMeld];
+
+    // After claiming, we must discard 1 tile from `remaining`. Check best resulting state.
+    const uniqueDiscards = [...new Set(remaining)];
+    for (const d of uniqueDiscards) {
+      const afterDiscard = removeTiles(remaining, [d]);
+      const nextShanten = calculateShanten(afterDiscard, nextMelds.length, false);
+
+      // Must strictly improve shanten (exception: value honor pung at shanten <= 2 when minFaan needs it)
+      const isValuePung =
+        action.type === 'pung' && honorPungFaan(tile, mySeatWind, view.prevailingWind) > 0;
+
+      if (nextShanten >= currentShanten && !(isValuePung && nextShanten === currentShanten && currentShanten <= 2)) {
+        continue;
+      }
+
+      const evalRes = evaluatePostDiscard(afterDiscard, nextMelds, view, unseen, false);
+      if (evalRes.shanten === 0 && evalRes.validWinTiles === 0) continue;
+
+      const score =
+        (currentShanten - evalRes.shanten) * 100 +
+        evalRes.ukeire * 3 +
+        (isValuePung ? 25 : 0);
+
+      if (score > bestScore) {
+        bestScore = score;
+        bestAction = action;
+      }
+    }
+  }
+
+  return bestAction;
+}
+
+function isClaimAlignedWithPlan(action, tile, view, plan, mySeatWind) {
+  const alreadyOpen = view.melds[view.seat].some((m) => !m.concealed);
+
+  if (plan.type === 'flush') {
+    const okTile = isHonor(tile) || suitOf(tile) === plan.targetSuit;
+    return okTile && view.minFaan <= 7;
+  }
+
+  if (plan.type === 'allPungs') {
+    return action.type === 'pung';
+  }
+
+  // Standard plan: don't open the hand unless this meld (or existing faan) reaches minFaan!
+  const gainFaan =
+    action.type === 'pung' ? honorPungFaan(tile, mySeatWind, view.prevailingWind) : 0;
+
+  // Check if claiming a chow could give Common Hand (1 faan): all melds must be chows
+  const allChowsSoFar = view.melds[view.seat].every((m) => m.type === 'chow');
+  const commonHandBonus = action.type === 'chow' && allChowsSoFar ? 1 : 0;
+
+  const projectedFaan = (plan.guaranteedFaan || 0) + gainFaan + commonHandBonus;
+
+  if (projectedFaan >= view.minFaan) return true;
+  if (alreadyOpen && gainFaan > 0) return true;
+
+  return false;
+}
+
+// ------------------------------------------------------------
+// Discard Decision + Opponent Defense
+// ------------------------------------------------------------
+
+function decideDiscard(view, discards, unseen, plan, mySeatWind) {
+  const myMelds = view.melds[view.seat];
+  const allowOrphans = plan.type === 'orphans';
+  const threatLevel = assessTableThreat(view);
+
+  let bestAction = discards[0];
+  let bestScore = -Infinity;
+
+  for (const action of discards) {
+    const tile = action.tile;
+    const after = removeTiles(view.myHand, [tile]);
+    const evalRes = evaluatePostDiscard(after, myMelds, view, unseen, allowOrphans);
+
+    // Base score: prioritize lowest shanten, then highest ukeire
+    let score = -evalRes.shanten * 1000 + evalRes.ukeire * 12;
+
+    // Tenpai bonus: heavily reward waits that actually meet minFaan, penalize dead/0-faan tenpai
+    if (evalRes.shanten === 0) {
+      if (evalRes.validWinTiles > 0) {
+        score += 500 + evalRes.validWinTiles * 40 + Math.min(300, evalRes.totalFaanPotential * 2);
+      } else {
+        score -= 600; // Avoid locking into a tenpai that cannot legally win!
+      }
+    }
+
+    // Plan alignment bonus (nudge toward Flush / All Pungs / Value Honors)
+    score += planAlignmentBonus(after, tile, view, plan, unseen, mySeatWind);
+
+    // Defensive penalty against dangerous opponents
+    const danger = estimateTileDanger(tile, view, unseen);
+    // Defend harder when opponents are dangerous and our hand is slow (shanten >= 2)
+    const defenseWeight =
+      evalRes.shanten <= 0 && evalRes.validWinTiles > 0
+        ? 0.25 // Push when we have a real winning wait!
+        : evalRes.shanten === 1
+          ? 0.8
+          : 1.8;
+
+    score -= danger * threatLevel * defenseWeight;
+
+    if (score > bestScore) {
+      bestScore = score;
+      bestAction = action;
+    }
+  }
+
+  return bestAction;
+}
+
+function planAlignmentBonus(handAfter, discardedTile, view, plan, unseen, mySeatWind) {
+  let bonus = 0;
+
+  if (plan.type === 'flush' && plan.targetSuit) {
+    // Reward shedding off-suit numbered tiles first, then dead honors
+    if (isNumbered(discardedTile) && suitOf(discardedTile) !== plan.targetSuit) {
+      bonus += 180;
+    } else if (suitOf(discardedTile) === plan.targetSuit) {
+      bonus -= 120;
+    }
+  } else if (plan.type === 'allPungs') {
+    const copies = view.myHand.filter((t) => t === discardedTile).length;
+    if (copies === 1) bonus += 60;
+    if (copies >= 2) bonus -= 140;
+  } else if (plan.type === 'orphans') {
+    if (!ORPHANS.includes(discardedTile)) bonus += 250;
+  }
+
+  // Value honor retention: keep pairs or live singles of Dragons / Seat / Prevailing winds
+  const hFaan = honorPungFaan(discardedTile, mySeatWind, view.prevailingWind);
+  if (hFaan > 0) {
+    const inHand = view.myHand.filter((t) => t === discardedTile).length;
+    const left = unseen[discardedTile] || 0;
+    if (inHand >= 2 && left >= 1) bonus -= 90 * hFaan;
+    else if (inHand === 1 && left >= 2) bonus -= 18 * hFaan;
+  } else if (isHonor(discardedTile)) {
+    // Guest wind with 1 copy is great to discard early before opponents pair it
+    const inHand = view.myHand.filter((t) => t === discardedTile).length;
+    if (inHand === 1) bonus += 15;
+  }
+
+  // Slight preference for middle tiles (3..7) over isolated terminals in standard hands
+  if (plan.type === 'standard' && isNumbered(discardedTile)) {
+    const r = rankOf(discardedTile);
+    if (r === 1 || r === 9) bonus += 6;
+    else if (r === 2 || r === 8) bonus += 3;
+  }
+
+  return bonus;
+}
+
+// ------------------------------------------------------------
+// Danger & Threat Estimation
+// ------------------------------------------------------------
+
+/** Overall urgency of defending (0 = calm early game, up to ~3.5 = late wall / 3-meld opponent). */
+function assessTableThreat(view) {
+  let threat = 0;
+  if (view.wallRemaining < 36) threat += 0.7;
+  if (view.wallRemaining < 18) threat += 1.0;
+
+  for (let s = 0; s < 4; s += 1) {
+    if (s === view.seat) continue;
+    const mCount = view.melds[s].length;
+    if (mCount === 2) threat = Math.max(threat, 1.0);
+    if (mCount === 3) threat = Math.max(threat, 2.2);
+    if (mCount >= 4) threat = Math.max(threat, 3.2);
+  }
+  return threat;
+}
+
+/** Estimate deal-in / pung danger of discarding `tile` (0 = 100% safe, ~100 = high danger). */
+function estimateTileDanger(tile, view, unseen) {
+  // If just discarded or all other copies are visible and nobody claimed, very safe
+  if (view.lastDiscard && view.lastDiscard.tile === tile) return 0;
+
+  let maxSeatDanger = 0;
+  for (let s = 0; s < 4; s += 1) {
+    if (s === view.seat) continue;
+
+    // Genbutsu: opponent already discarded this exact tile -> unlikely they want it to win
+    if (view.discards[s].includes(tile)) continue;
+
+    const oppMelds = view.melds[s];
+    let d = 15;
+
+    // Detect opponent flush threat (2+ melds in a single suit + honors, no other suits)
+    if (oppMelds.length >= 2) {
+      const oppSuits = new Set(oppMelds.flatMap((m) => m.tiles).filter(isNumbered).map(suitOf));
+      if (oppSuits.size === 1) {
+        const flushSuit = [...oppSuits][0];
+        if (suitOf(tile) === flushSuit) d += 45 * (oppMelds.length - 1);
+        if (isHonor(tile) && (unseen[tile] || 0) >= 2) d += 30;
+      }
+    }
+
+    // Dragon / Big Three Dragons threat
+    if (isDragon(tile)) {
+      const dragonMelds = oppMelds.filter((m) => isDragon(m.tiles[0])).length;
+      const left = unseen[tile] || 0;
+      if (dragonMelds >= 1 && left >= 1) d += 40 * dragonMelds;
+      else if (left >= 2) d += 18;
+      else if (left === 0) d = 2; // Dead dragon is very safe!
+    } else if (isWind(tile)) {
+      const left = unseen[tile] || 0;
+      if (left === 0) d = 2;
+      else if (tile === seatWind(s, view.dealer) || tile === view.prevailingWind) d += 14;
+    } else if (isNumbered(tile)) {
+      const r = rankOf(tile);
+      const suit = suitOf(tile);
+      // Central tiles (4, 5, 6) deal into two-sided waits far more often than terminals (1, 9)
+      if (r >= 4 && r <= 6) d += 18;
+      else if (r === 3 || r === 7) d += 12;
+      else if (r === 2 || r === 8) d += 6;
+
+      // Suji safety reduction: e.g., if opponent discarded 4, then 1 and 7 are safer against 2-3 / 5-6 waits
+      const oppDisc = view.discards[s];
+      if (r === 1 && oppDisc.includes(`${suit}4`)) d *= 0.5;
+      if (r === 9 && oppDisc.includes(`${suit}6`)) d *= 0.5;
+      if (r === 2 && oppDisc.includes(`${suit}5`)) d *= 0.55;
+      if (r === 8 && oppDisc.includes(`${suit}5`)) d *= 0.55;
+      if (r >= 4 && r <= 6 && oppDisc.includes(`${suit}${r - 3}`) && oppDisc.includes(`${suit}${r + 3}`)) {
+        d *= 0.55;
+      }
+    }
+
+    if (oppMelds.length >= 3) d *= 1.5;
+    maxSeatDanger = Math.max(maxSeatDanger, d);
+  }
+
+  return maxSeatDanger;
+}
+
+/** Return a copy of `tiles` removing one instance of each item in `toRemove`. */
+function removeTiles(tiles, toRemove) {
+  const copy = [...tiles];
+  for (const t of toRemove) {
+    const idx = copy.indexOf(t);
+    if (idx !== -1) copy.splice(idx, 1);
+  }
+  return copy;
 }
