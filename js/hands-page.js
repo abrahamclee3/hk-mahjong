@@ -85,9 +85,6 @@ function render() {
       } else {
         card.append(el('p', 'example', `Example: ${h.example}`));
       }
-      if (h.available === false) {
-        card.append(el('p', 'note', 'Not yet available in the game (needs kongs).'));
-      }
       section.append(card);
     }
     list.append(section);
