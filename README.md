@@ -6,7 +6,7 @@ Set the minimum faan needed to win, and see every scoring hand on the
 
 ## If You ONLY want to play
 After one online
-visit to the website https://abrahamclee3.github.io/lift-track/, 
+visit to the website https://abrahamclee3.github.io/hk-mahjong/, 
 it works with no network, and can be installed to the home screen / dock
 ("Install app" in Chrome/Edge, "Add to Home Screen" in Safari).
 
