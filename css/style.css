@@ -1041,76 +1041,307 @@ th {
   font-weight: 600;
 }
 
-/* ---------- Responsive (Tablet & Mobile / iOS) ---------- */
+/* ---------- Responsive (Tablet & Mobile / iOS, down to 320px < 4" phones) ---------- */
 
 @media (max-width: 780px) {
   :root {
-    --tile-xs-w: 18px;
-    --tile-xs-h: 24px;
-    --tile-sm-w: 22px;
-    --tile-sm-h: 30px;
-    --tile-lg-w: 36px;
-    --tile-lg-h: 48px;
+    --tile-xs-w: 20px;
+    --tile-xs-h: 27px;
+    --tile-sm-w: 24px;
+    --tile-sm-h: 32px;
+    --tile-md-w: 34px;
+    --tile-md-h: 45px;
+    --tile-lg-w: clamp(38px, 11.8vw, 46px);
+    --tile-lg-h: calc(var(--tile-lg-w) * 1.34);
   }
 
   .topbar {
-    padding: 8px 10px;
+    padding: 5px 8px;
+    gap: 4px 8px;
   }
 
   .topbar h1 {
-    font-size: 1.02rem;
+    font-size: 0.92rem;
+  }
+
+  .brand-seal {
+    font-size: 0.74rem;
+    padding: 1px 5px;
+  }
+
+  .controls {
+    width: 100%;
+    justify-content: space-between;
+    gap: 4px 6px;
+  }
+
+  .control-field {
+    font-size: 0.74rem;
+    gap: 3px;
+  }
+
+  .control-field select,
+  .control-field input {
+    padding: 2px 5px;
+    font-size: 0.75rem;
+  }
+
+  .btn-wood,
+  .btn-gold,
+  .nav-link {
+    padding: 3px 7px;
+    font-size: 0.74rem;
   }
 
   .table-stage {
-    padding: 6px;
-    align-items: flex-start;
+    padding: 3px;
+    min-height: auto;
+    align-items: stretch;
   }
 
   .table-frame {
-    padding: 6px;
-    border-radius: 12px;
+    padding: 4px;
+    border-radius: 9px;
+    display: flex;
+    flex-direction: column;
   }
 
   .table-board {
-    grid-template-columns: 38px minmax(0, 1fr) 38px;
-    grid-template-rows: auto minmax(280px, 1fr) auto;
-    gap: 5px;
-    padding: 7px;
+    flex: 1;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-rows: auto auto auto;
+    gap: 3px;
+    padding: 5px;
+  }
+
+  .edge-top {
+    min-height: 36px;
+    gap: 3px;
+  }
+
+  .edge-meta {
+    font-size: 0.65rem;
+    gap: 3px;
+  }
+
+  .edge-tiles-wrap {
+    gap: 3px;
+  }
+
+  .edge-top .edge-hand {
+    gap: 2px;
+  }
+
+  .edge-left .edge-hand,
+  .edge-right .edge-hand {
+    gap: 2px;
   }
 
   .opp-back-top {
-    width: 16px;
-    height: 22px;
+    width: 15px;
+    height: 20px;
   }
 
   .opp-back-side {
-    width: 19px;
-    height: 13px;
+    width: 14px;
+    height: 11px;
+  }
+
+  .edge-left .edge-exposed .mj-row,
+  .edge-right .edge-exposed .mj-row {
+    flex-direction: column;
+    max-width: none;
   }
 
   .arena {
-    grid-template-columns: minmax(48px, 1fr) 128px minmax(48px, 1fr);
-    grid-template-rows: minmax(62px, 1fr) 128px minmax(62px, 1fr);
-    gap: 5px;
+    grid-template-columns: minmax(44px, 1fr) 104px minmax(44px, 1fr);
+    grid-template-rows: minmax(52px, 1fr) 104px minmax(52px, 1fr);
+    gap: 4px;
     padding: 4px;
   }
 
+  .river {
+    padding: 3px;
+    gap: 2px;
+  }
+
   .center-compass {
-    width: 128px;
-    height: 128px;
-    grid-template-columns: 24px 1fr 24px;
-    grid-template-rows: 22px 1fr 22px;
+    width: 104px;
+    height: 104px;
+    border-radius: 9px;
+    grid-template-columns: 20px 1fr 20px;
+    grid-template-rows: 18px 1fr 18px;
+    padding: 3px;
+  }
+
+  .cs-wind {
+    font-size: 0.72rem;
+  }
+
+  .cs-score {
+    font-size: 0.62rem;
+  }
+
+  .core-round {
+    font-size: 0.68rem;
   }
 
   .core-wall {
-    font-size: 1.05rem;
+    font-size: 1rem;
+  }
+
+  .core-wall-label {
+    font-size: 0.52rem;
+  }
+
+  .core-turn {
+    font-size: 0.62rem;
+    padding: 1px 5px;
   }
 
   .core-meta {
     display: none;
   }
 
+  .hand-tray {
+    padding: 6px 4px 8px;
+  }
+
+  .hand {
+    gap: 3px;
+  }
+
   button.tile.tile-drawn {
-    margin-left: 7px;
+    margin-left: 4px;
+  }
+
+  .floating-prompts {
+    max-width: calc(100% - 4px);
+  }
+
+  .actions {
+    padding: 6px 8px;
+    gap: 6px;
+  }
+
+  .action {
+    padding: 5px 9px;
+    font-size: 0.8rem;
+  }
+
+  .result-modal {
+    padding: 14px;
+  }
+
+  .result-title {
+    font-size: 1.2rem;
+  }
+
+  .guide-row .line-label {
+    width: 100%;
+    padding-top: 0;
+  }
+
+  .payout {
+    max-width: 100%;
+  }
+}
+
+@media (max-width: 390px) {
+  :root {
+    --tile-xs-w: 17px;
+    --tile-xs-h: 23px;
+    --tile-sm-w: 22px;
+    --tile-sm-h: 29px;
+    --tile-lg-w: clamp(33px, 10.9vw, 39px);
+    --tile-lg-h: calc(var(--tile-lg-w) * 1.33);
+  }
+
+  .table-board {
+    padding: 4px;
+    gap: 3px;
+  }
+
+  .edge-top {
+    min-height: 28px;
+    gap: 2px;
+  }
+
+  .edge-left .edge-meta,
+  .edge-right .edge-meta {
+    writing-mode: vertical-rl;
+    font-size: 0.56rem;
+    letter-spacing: 0;
+  }
+
+  .opp-back-top {
+    width: 13px;
+    height: 17px;
+  }
+
+  .opp-back-side {
+    width: 11px;
+    height: 9px;
+  }
+
+  .arena {
+    grid-template-columns: minmax(42px, 1fr) 98px minmax(42px, 1fr);
+    grid-template-rows: minmax(46px, auto) 98px minmax(46px, auto);
+    gap: 3px;
+    padding: 3px;
+  }
+
+  .center-compass {
+    width: 98px;
+    height: 98px;
+    grid-template-columns: 17px 1fr 17px;
+    grid-template-rows: 16px 1fr 16px;
+    padding: 2px;
+  }
+
+  .compass-core {
+    padding: 2px;
+    gap: 0;
+  }
+
+  .cs-wind {
+    font-size: 0.64rem;
+  }
+
+  .cs-score {
+    font-size: 0.56rem;
+  }
+
+  .core-round {
+    font-size: 0.58rem;
+    white-space: nowrap;
+  }
+
+  .core-wall {
+    font-size: 0.9rem;
+    line-height: 1;
+  }
+
+  .core-wall-label {
+    display: none;
+  }
+
+  .core-turn {
+    font-size: 0.54rem;
+    padding: 1px 4px;
+    white-space: nowrap;
+    margin-top: 1px;
+  }
+
+  .hand-tray {
+    padding: 4px 3px 6px;
+  }
+
+  .hand {
+    gap: 2.5px;
+  }
+
+  button.tile.tile-drawn {
+    margin-left: 2px;
   }
 }
