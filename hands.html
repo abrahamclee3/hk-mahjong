@@ -3,44 +3,51 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Hands &amp; Points</title>
-  <meta name="theme-color" content="#1b5e3b" />
+  <title>Hands &amp; Points — Hong Kong Mahjong</title>
+  <meta name="theme-color" content="#0f3523" />
   <link rel="manifest" href="manifest.webmanifest" />
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml" />
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png" />
   <link rel="stylesheet" href="css/style.css" />
 </head>
-<body>
-  <header>
-    <h1>Hands &amp; Points</h1>
-    <nav><a href="index.html">Back to game</a></nav>
+<body class="reference-page">
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-seal" aria-hidden="true">麻雀</span>
+      <h1>Hands &amp; Points</h1>
+    </div>
+    <nav><a class="nav-link" href="index.html">Back to table</a></nav>
   </header>
 
-  <section class="tile-guide">
-    <h2>Tile guide</h2>
-    <div id="tile-guide"></div>
-  </section>
+  <main class="ref-shell">
+    <section class="ref-panel tile-guide">
+      <h2>Tile guide</h2>
+      <div id="tile-guide"></div>
+    </section>
 
-  <section class="filters">
-    <label>Faan
-      <select id="faan-filter"></select>
-    </label>
-    <label>Search
-      <input id="search" type="search" placeholder="e.g. dragon" />
-    </label>
-  </section>
+    <section class="ref-panel filters">
+      <label class="control-field">
+        <span>Faan</span>
+        <select id="faan-filter"></select>
+      </label>
+      <label class="control-field">
+        <span>Search</span>
+        <input id="search" type="search" placeholder="e.g. dragon, flush, wind" />
+      </label>
+    </section>
 
-  <section id="hands"></section>
+    <section id="hands"></section>
 
-  <section class="payout">
-    <h2>Faan to points</h2>
-    <table>
-      <thead>
-        <tr><th>Faan</th><th>Points</th></tr>
-      </thead>
-      <tbody id="payout"></tbody>
-    </table>
-  </section>
+    <section class="ref-panel payout">
+      <h2>Faan to points</h2>
+      <table>
+        <thead>
+          <tr><th>Faan</th><th>Points</th></tr>
+        </thead>
+        <tbody id="payout"></tbody>
+      </table>
+    </section>
+  </main>
 
   <script type="module" src="js/hands-page.js"></script>
   <script type="module" src="js/pwa.js"></script>

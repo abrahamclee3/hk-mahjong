@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Hong Kong Mahjong</title>
-  <meta name="theme-color" content="#1b5e3b" />
+  <meta name="theme-color" content="#0f3523" />
   <link rel="manifest" href="manifest.webmanifest" />
   <link rel="icon" href="./icons/icon.svg" type="image/svg+xml" />
   <link rel="apple-touch-icon" sizes="192x192" href="icons/apple-touch-icon.png" />
@@ -13,38 +13,67 @@
   <meta name="apple-mobile-web-app-title" content="HK Mahjong" />
   <link rel="stylesheet" href="css/style.css" />
 </head>
-<body>
-  <header>
-    <h1>Hong Kong Mahjong</h1>
-    <nav><a href="hands.html">Hands &amp; Points</a></nav>
+<body class="game-page">
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-seal" aria-hidden="true">麻雀</span>
+      <h1>Hong Kong Mahjong</h1>
+    </div>
+
+    <div class="controls">
+      <label class="control-field">
+        <span>Difficulty</span>
+        <select id="difficulty" aria-label="AI difficulty">
+          <option value="easy">Easy</option>
+          <option value="medium" selected>Medium</option>
+          <option value="hard">Hard</option>
+        </select>
+      </label>
+      <label class="control-field">
+        <span>Min faan</span>
+        <select id="min-faan" aria-label="Minimum faan to win"></select>
+      </label>
+      <button id="new-game" class="btn-wood" type="button">New game</button>
+      <button id="next-hand" class="btn-gold" type="button" hidden>Next hand</button>
+      <nav><a class="nav-link" href="hands.html">Hands &amp; Points</a></nav>
+    </div>
   </header>
 
-  <section class="controls">
-    <label>Minimum faan to win
-      <select id="min-faan"></select>
-    </label>
-    <button id="new-game" type="button">New game</button>
-    <button id="next-hand" type="button" hidden>Next hand</button>
-  </section>
+  <main class="table-frame">
+    <div class="table-felt">
+      <section id="seat-2" class="seat-panel seat-top" aria-label="AI 2"></section>
 
-  <div id="status" class="status"></div>
+      <div class="table-mid">
+        <section id="seat-3" class="seat-panel seat-side seat-left" aria-label="AI 3"></section>
 
-  <section id="opponents" class="opponents"></section>
+        <section class="table-center">
+          <div id="status" class="compass-bar"></div>
+          <div class="discard-well">
+            <div class="well-heading">Discards</div>
+            <div id="discards" class="discards-grid"></div>
+          </div>
+        </section>
 
-  <section class="discards">
-    <h2>Discards</h2>
-    <div id="discards"></div>
-  </section>
+        <section id="seat-1" class="seat-panel seat-side seat-right" aria-label="AI 1"></section>
+      </div>
 
-  <section class="my-area">
-    <h2>Your hand</h2>
-    <div id="my-melds"></div>
-    <div id="my-hand" class="hand"></div>
-    <div id="warning" class="warning"></div>
-    <div id="actions" class="actions"></div>
-  </section>
+      <section class="my-area" aria-label="Your hand">
+        <div class="my-table-row">
+          <div id="my-header" class="my-header"></div>
+          <div id="my-melds" class="my-melds"></div>
+        </div>
+        <div id="warning" class="warning" role="status"></div>
+        <div id="actions" class="actions"></div>
+        <div class="tile-rack">
+          <div id="my-hand" class="hand"></div>
+        </div>
+      </section>
+    </div>
+  </main>
 
-  <section id="result" class="result" hidden></section>
+  <div id="result-backdrop" class="result-backdrop" hidden>
+    <section id="result" class="result-modal" role="dialog" aria-modal="true" aria-label="Hand result"></section>
+  </div>
 
   <script type="module" src="js/app.js"></script>
   <script type="module" src="js/pwa.js"></script>

@@ -64,6 +64,7 @@ export function sortTiles(tiles) {
 // ============================================================
 
 export const MAX_FAAN = 13;
+export const DIFFICULTIES = ['easy', 'medium', 'hard'];
 
 export const HANDS = [
   { id: 'chickenHand', name: 'Chicken hand', category: 'Basic', faan: 0,
@@ -497,11 +498,12 @@ const clone = (value) => JSON.parse(JSON.stringify(value));
 const SEATS = [0, 1, 2, 3];
 
 /**
- * @param {{seed?:number, minFaan?:number, dealer?:number, prevailingWind?:string, scores?:number[]}} [options]
+ * @param {{seed?:number, minFaan?:number, difficulty?:string, dealer?:number, prevailingWind?:string, scores?:number[]}} [options]
  */
 export function createGame({
   seed = 1,
   minFaan = 3,
+  difficulty = 'medium',
   dealer = 0,
   prevailingWind = 'we',
   scores = [0, 0, 0, 0],
@@ -509,9 +511,13 @@ export function createGame({
   if (!Number.isInteger(minFaan) || minFaan < 0 || minFaan > MAX_FAAN) {
     throw new RangeError(`minFaan must be an integer from 0 to ${MAX_FAAN}`);
   }
+  if (!DIFFICULTIES.includes(difficulty)) {
+    throw new RangeError(`difficulty must be one of: ${DIFFICULTIES.join(', ')}`);
+  }
   const s = {
     seed,
     minFaan,
+    difficulty,
     dealer,
     prevailingWind,
     scores: [...scores],
@@ -523,6 +529,7 @@ export function createGame({
     phase: 'discard',
     turn: dealer,
     justDrew: true,
+    lastDrawnTile: null,
     claim: null,
     lastDiscard: null,
     totalDiscards: 0,
@@ -536,6 +543,7 @@ export function createGame({
   }
   s.hands[dealer].push(s.wall.shift());
   for (const seat of SEATS) replaceFlowers(s, seat);
+  s.lastDrawnTile = s.hands[dealer][s.hands[dealer].length - 1] || null;
   return s;
 }
 
@@ -555,6 +563,7 @@ function drawTile(s, seat) {
   if (s.wall.length === 0) return false;
   s.hands[seat].push(s.wall.shift());
   replaceFlowers(s, seat);
+  s.lastDrawnTile = s.hands[seat][s.hands[seat].length - 1] || null;
   s.lastDrawWasLast = s.wall.length === 0;
   s.replacementDraw = false;
   return true;
@@ -564,6 +573,7 @@ function drawTile(s, seat) {
 function drawReplacement(s, seat) {
   s.hands[seat].push(s.wall.pop());
   replaceFlowers(s, seat);
+  s.lastDrawnTile = s.hands[seat][s.hands[seat].length - 1] || null;
   s.lastDrawWasLast = s.wall.length === 0;
   s.replacementDraw = true;
 }
@@ -826,6 +836,7 @@ function discard(s, seat, tile) {
   s.lastDiscard = { tile, seat };
   s.discardWasLast = s.wall.length === 0;
   s.justDrew = false;
+  s.lastDrawnTile = null;
   s.replacementDraw = false;
   s.phase = 'claim';
   s.claim = {
@@ -886,6 +897,7 @@ function meld(s, seat, type, meldTiles, fromHand, discarder) {
   s.turn = seat;
   s.phase = 'discard';
   s.justDrew = false;
+  s.lastDrawnTile = null;
 }
 
 function finishWin(s, seat, selfDrawn, tile, discarder) {
@@ -928,6 +940,7 @@ export function nextHand(state, seed = state.seed + 1) {
   return createGame({
     seed,
     minFaan: state.minFaan,
+    difficulty: state.difficulty || 'medium',
     dealer,
     prevailingWind,
     scores: state.scores,
@@ -951,9 +964,11 @@ export function getPlayerView(state, seat) {
     dealer: state.dealer,
     prevailingWind: state.prevailingWind,
     minFaan: state.minFaan,
+    difficulty: state.difficulty || 'medium',
     scores: [...state.scores],
     wallRemaining: state.wall.length,
     myHand: [...state.hands[seat]],
+    lastDrawnTile: state.turn === seat && state.justDrew ? state.lastDrawnTile : null,
     handCounts: state.hands.map((h) => h.length),
     melds: state.melds.map((ms) => ms.map((m) => ({ ...m, tiles: [...m.tiles] }))),
     flowers: state.flowers.map((f) => [...f]),
@@ -974,42 +989,155 @@ export function getPlayerView(state, seat) {
 
 
 // ============================================================
-// Smart AI (Shanten + Ukeire + HK Faan Planner + Defense)
+// Multi-Difficulty AI (Easy / Medium / Hard)
 // ============================================================
 
+const AI_PROFILES = {
+  easy: {
+    allowOrphans: false,
+    useUkeire: false,
+    planWeight: 0,
+    defenseMultiplier: 0,
+    faanPotentialWeight: 0,
+    protectConcealed: false,
+    dangerAwareClaim: false,
+  },
+  medium: {
+    allowOrphans: false,
+    useUkeire: true,
+    planWeight: 0.55,
+    defenseMultiplier: 0.45,
+    faanPotentialWeight: 1.0,
+    protectConcealed: false,
+    dangerAwareClaim: false,
+  },
+  hard: {
+    allowOrphans: true,
+    useUkeire: true,
+    planWeight: 1.0,
+    defenseMultiplier: 1.3,
+    faanPotentialWeight: 2.5,
+    protectConcealed: true,
+    dangerAwareClaim: true,
+  },
+};
+
 /**
- * Smart HK Mahjong AI. Uses only `getPlayerView` and `legal` actions
- * (strictly no wall or opponent hand peeking, deterministic).
+ * HK Mahjong AI supporting three difficulty levels ('easy', 'medium', 'hard').
+ * Uses only `getPlayerView` and `legal` actions (no wall or opponent hand peeking,
+ * fully deterministic).
  *
  * @param {ReturnType<typeof getPlayerView>} view
  * @param {{type:string, tile?:string, tiles?:string[]}[]} legal
+ * @param {'easy'|'medium'|'hard'} [difficulty]
  */
-export function chooseAction(view, legal) {
+export function chooseAction(view, legal, difficulty = view.difficulty || 'hard') {
+  const level = AI_PROFILES[difficulty] ? difficulty : 'hard';
+  const profile = AI_PROFILES[level];
   const pick = (type) => legal.find((a) => a.type === type);
 
   // 1. Always take a legal win
   const win = pick('selfWin') || pick('win');
   if (win) return win;
 
+  if (level === 'easy') {
+    return chooseActionEasy(view, legal);
+  }
+
   const unseen = getUnseenCounts(view);
   const mySeatWind = seatWind(view.seat, view.dealer);
-  const plan = chooseHandPlan(view, mySeatWind);
+  const plan = chooseHandPlan(view, mySeatWind, profile.allowOrphans);
 
   // 2. Claim evaluation (Kong / Pung / Chow). Rob windows only offer win or pass.
   if (view.phase === 'claim') {
     if (view.claim.kind !== 'discard') return pick('pass') || legal[0];
-    return decideClaim(view, legal, unseen, plan, mySeatWind);
+    return decideClaim(view, legal, unseen, plan, mySeatWind, profile);
   }
 
   // 3. Declare a concealed or added kong when it does not slow the hand down
-  const kong = decideKong(view, legal, plan);
+  const kong = decideKong(view, legal, plan, profile);
   if (kong) return kong;
 
   // 4. Discard evaluation
   const discards = legal.filter((a) => a.type === 'discard');
   if (discards.length <= 1) return discards[0] || legal[0];
 
-  return decideDiscard(view, discards, unseen, plan, mySeatWind);
+  return decideDiscard(view, discards, unseen, plan, mySeatWind, profile);
+}
+
+/**
+ * Easy AI: plays loosely without defense or faan planning. Claims pungs/chows
+ * whenever they don't worsen shanten, and picks discards by raw shanten with
+ * occasional deterministic imperfections early in the hand.
+ */
+function chooseActionEasy(view, legal) {
+  const pass = legal.find((a) => a.type === 'pass') || legal[0];
+  const myMelds = view.melds[view.seat];
+
+  if (view.phase === 'claim') {
+    if (view.claim.kind !== 'discard') return pass;
+    const tile = view.claim.tile;
+    const currentShanten = calculateShanten(view.myHand, myMelds.length, false);
+    const kongAction = legal.find((a) => a.type === 'kong');
+    if (kongAction) {
+      const afterKong = removeTiles(view.myHand, [tile, tile, tile]);
+      if (calculateShanten(afterKong, myMelds.length + 1, false) <= currentShanten) {
+        return kongAction;
+      }
+    }
+    for (const action of legal) {
+      if (action.type !== 'pung' && action.type !== 'chow') continue;
+      const used = action.type === 'pung' ? [tile, tile] : action.tiles;
+      const remaining = removeTiles(view.myHand, used);
+      const bestNext = Math.min(
+        ...[...new Set(remaining)].map((d) =>
+          calculateShanten(removeTiles(remaining, [d]), myMelds.length + 1, false)),
+      );
+      if (bestNext <= currentShanten) return action;
+    }
+    return pass;
+  }
+
+  const kong = legal.find((a) => a.type === 'concealedKong' || a.type === 'addKong');
+  if (kong) {
+    const removed = kong.type === 'concealedKong'
+      ? [kong.tile, kong.tile, kong.tile, kong.tile]
+      : [kong.tile];
+    const nextMelds = myMelds.length + (kong.type === 'concealedKong' ? 1 : 0);
+    const currentBest = Math.min(
+      ...[...new Set(view.myHand)].map((t) =>
+        calculateShanten(removeTiles(view.myHand, [t]), myMelds.length, false)),
+    );
+    if (calculateShanten(removeTiles(view.myHand, removed), nextMelds, false) <= currentBest) {
+      return kong;
+    }
+  }
+
+  const discards = legal.filter((a) => a.type === 'discard');
+  if (discards.length <= 1) return discards[0] || legal[0];
+
+  const scored = discards.map((action) => {
+    const after = removeTiles(view.myHand, [action.tile]);
+    const shanten = calculateShanten(after, myMelds.length, false);
+    const copies = view.myHand.filter((t) => t === action.tile).length;
+    // Prefer shedding isolated honors/terminals slightly, otherwise keep simple
+    let tie = 0;
+    if (copies === 1 && isHonor(action.tile)) tie += 3;
+    else if (copies === 1 && isTerminal(action.tile)) tie += 2;
+    else if (copies >= 2) tie -= 4;
+    return { action, shanten, tie };
+  });
+
+  scored.sort((a, b) => (a.shanten - b.shanten) || (b.tie - a.tie));
+  const bestShanten = scored[0].shanten;
+
+  // Deterministic casual imperfection: when still far from tenpai, sometimes pick
+  // a slightly suboptimal equal-or-near-shanten discard.
+  const pool = bestShanten >= 2
+    ? scored.filter((x) => x.shanten <= bestShanten + 1).slice(0, 3)
+    : scored.filter((x) => x.shanten === bestShanten);
+  const pickIdx = (view.wallRemaining + view.seat * 3 + view.discards[view.seat].length) % pool.length;
+  return pool[pickIdx].action;
 }
 
 // ------------------------------------------------------------
@@ -1071,14 +1199,14 @@ function flowerFaan(flowers, seat) {
  *  - 'orphans': Thirteen Orphans (13 faan)
  *  - 'standard': Chows/Pungs + Value Honors / Flowers / Concealed
  */
-function chooseHandPlan(view, mySeatWind) {
+function chooseHandPlan(view, mySeatWind, allowOrphans = true) {
   const myMelds = view.melds[view.seat];
   const allTiles = [...view.myHand, ...myMelds.flatMap((m) => m.tiles)];
   const counts = countTiles(allTiles);
   const exposed = myMelds.some((m) => !m.concealed);
 
   // Thirteen Orphans check (concealed only, 9+ distinct orphans)
-  if (!exposed && myMelds.length === 0) {
+  if (allowOrphans && !exposed && myMelds.length === 0) {
     const distinctOrphans = ORPHANS.filter((k) => (counts[k] || 0) >= 1).length;
     if (distinctOrphans >= 9) {
       return { type: 'orphans', targetSuit: null, canOpenSafely: false };
@@ -1315,7 +1443,7 @@ function evaluatePostDiscard(hand13, meldList, view, unseen, allowOrphans) {
  * not needed elsewhere (shanten does not rise) and earns a free replacement draw.
  * Added kongs are skipped when an opponent looks close to winning (robbing risk).
  */
-function decideKong(view, legal, plan) {
+function decideKong(view, legal, plan, profile = AI_PROFILES.hard) {
   if (plan.type === 'orphans') return null;
   if (!legal.some((a) => a.type === 'concealedKong' || a.type === 'addKong')) return null;
   const myMelds = view.melds[view.seat];
@@ -1324,14 +1452,14 @@ function decideKong(view, legal, plan) {
   const bestDiscard = Math.min(
     ...[...new Set(view.myHand)].map((t) => calculateShanten(removeTiles(view.myHand, [t]), myMelds.length, false)),
   );
-  const threat = assessTableThreat(view);
+  const threat = assessTableThreat(view) * profile.defenseMultiplier;
 
   for (const action of legal) {
     if (action.type === 'concealedKong') {
       const after = removeTiles(view.myHand, [action.tile, action.tile, action.tile, action.tile]);
       if (calculateShanten(after, myMelds.length + 1, false) <= bestDiscard) return action;
     } else if (action.type === 'addKong') {
-      if (threat >= 2.2) continue;
+      if (threat >= 2.0) continue;
       const after = removeTiles(view.myHand, [action.tile]);
       if (calculateShanten(after, myMelds.length, false) <= bestDiscard) return action;
     }
@@ -1355,7 +1483,7 @@ function shouldClaimKong(view, tile, plan, mySeatWind) {
   return isClaimAlignedWithPlan({ type: 'pung' }, tile, view, plan, mySeatWind);
 }
 
-function decideClaim(view, legal, unseen, plan, mySeatWind) {
+function decideClaim(view, legal, unseen, plan, mySeatWind, profile = AI_PROFILES.hard) {
   const pass = legal.find((a) => a.type === 'pass') || legal[0];
   if (plan.type === 'orphans') return pass;
 
@@ -1364,7 +1492,9 @@ function decideClaim(view, legal, unseen, plan, mySeatWind) {
   if (kongAction && shouldClaimKong(view, tile, plan, mySeatWind)) return kongAction;
 
   const myMelds = view.melds[view.seat];
+  const alreadyOpen = myMelds.some((m) => !m.concealed);
   const currentShanten = calculateShanten(view.myHand, myMelds.length, false);
+  const threatLevel = assessTableThreat(view) * profile.defenseMultiplier;
 
   let bestAction = pass;
   let bestScore = -Infinity;
@@ -1374,6 +1504,14 @@ function decideClaim(view, legal, unseen, plan, mySeatWind) {
 
     // Filter out claims that break our scoring plan or lock us below minFaan
     if (!isClaimAlignedWithPlan(action, tile, view, plan, mySeatWind)) continue;
+
+    const isValuePung =
+      action.type === 'pung' && honorPungFaan(tile, mySeatWind, view.prevailingWind) > 0;
+
+    // Hard AI protects concealed self-draw value (3 faan) when already close to tenpai
+    if (profile.protectConcealed && !alreadyOpen && currentShanten <= 1 && !isValuePung && plan.type === 'standard') {
+      if ((plan.guaranteedFaan || 0) < view.minFaan) continue;
+    }
 
     const usedFromHand = action.type === 'pung' ? [tile, tile] : action.tiles;
     const remaining = removeTiles(view.myHand, usedFromHand);
@@ -1391,11 +1529,14 @@ function decideClaim(view, legal, unseen, plan, mySeatWind) {
       const nextShanten = calculateShanten(afterDiscard, nextMelds.length, false);
 
       // Must strictly improve shanten (exception: value honor pung at shanten <= 2 when minFaan needs it)
-      const isValuePung =
-        action.type === 'pung' && honorPungFaan(tile, mySeatWind, view.prevailingWind) > 0;
-
       if (nextShanten >= currentShanten && !(isValuePung && nextShanten === currentShanten && currentShanten <= 2)) {
         continue;
+      }
+
+      // Hard AI avoids claiming if every follow-up discard is dangerously hot while still slow
+      if (profile.dangerAwareClaim && nextShanten >= 2 && threatLevel >= 1.5) {
+        const dDanger = estimateTileDanger(d, view, unseen);
+        if (dDanger >= 60) continue;
       }
 
       const evalRes = evaluatePostDiscard(afterDiscard, nextMelds, view, unseen, false);
@@ -1448,10 +1589,10 @@ function isClaimAlignedWithPlan(action, tile, view, plan, mySeatWind) {
 // Discard Decision + Opponent Defense
 // ------------------------------------------------------------
 
-function decideDiscard(view, discards, unseen, plan, mySeatWind) {
+function decideDiscard(view, discards, unseen, plan, mySeatWind, profile = AI_PROFILES.hard) {
   const myMelds = view.melds[view.seat];
   const allowOrphans = plan.type === 'orphans';
-  const threatLevel = assessTableThreat(view);
+  const threatLevel = assessTableThreat(view) * profile.defenseMultiplier;
 
   let bestAction = discards[0];
   let bestScore = -Infinity;
@@ -1467,26 +1608,30 @@ function decideDiscard(view, discards, unseen, plan, mySeatWind) {
     // Tenpai bonus: heavily reward waits that actually meet minFaan, penalize dead/0-faan tenpai
     if (evalRes.shanten === 0) {
       if (evalRes.validWinTiles > 0) {
-        score += 500 + evalRes.validWinTiles * 40 + Math.min(300, evalRes.totalFaanPotential * 2);
+        score += 500
+          + evalRes.validWinTiles * 40
+          + Math.min(360, evalRes.totalFaanPotential * profile.faanPotentialWeight);
       } else {
         score -= 600; // Avoid locking into a tenpai that cannot legally win!
       }
     }
 
     // Plan alignment bonus (nudge toward Flush / All Pungs / Value Honors)
-    score += planAlignmentBonus(after, tile, view, plan, unseen, mySeatWind);
+    score += planAlignmentBonus(after, tile, view, plan, unseen, mySeatWind) * profile.planWeight;
 
     // Defensive penalty against dangerous opponents
-    const danger = estimateTileDanger(tile, view, unseen);
-    // Defend harder when opponents are dangerous and our hand is slow (shanten >= 2)
-    const defenseWeight =
-      evalRes.shanten <= 0 && evalRes.validWinTiles > 0
-        ? 0.25 // Push when we have a real winning wait!
-        : evalRes.shanten === 1
-          ? 0.8
-          : 1.8;
+    if (threatLevel > 0) {
+      const danger = estimateTileDanger(tile, view, unseen);
+      // Defend harder when opponents are dangerous and our hand is slow (shanten >= 2)
+      const defenseWeight =
+        evalRes.shanten <= 0 && evalRes.validWinTiles > 0
+          ? 0.25 // Push when we have a real winning wait!
+          : evalRes.shanten === 1
+            ? 0.8
+            : 1.8;
 
-    score -= danger * threatLevel * defenseWeight;
+      score -= danger * threatLevel * defenseWeight;
+    }
 
     if (score > bestScore) {
       bestScore = score;
