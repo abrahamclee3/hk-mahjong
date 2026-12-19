@@ -39,35 +39,66 @@
     </div>
   </header>
 
-  <main class="table-frame">
-    <div class="table-felt">
-      <section id="seat-2" class="seat-panel seat-top" aria-label="AI 2"></section>
+  <main class="table-stage">
+    <div class="table-frame">
+      <div class="table-board">
+        <!-- Top Edge: AI 2 (Across) -->
+        <section id="seat-2" class="edge edge-top" aria-label="AI 2">
+          <div class="edge-meta"></div>
+          <div class="edge-hand"></div>
+          <div class="edge-exposed"></div>
+        </section>
 
-      <div class="table-mid">
-        <section id="seat-3" class="seat-panel seat-side seat-left" aria-label="AI 3"></section>
-
-        <section class="table-center">
-          <div id="status" class="compass-bar"></div>
-          <div class="discard-well">
-            <div class="well-heading">Discards</div>
-            <div id="discards" class="discards-grid"></div>
+        <!-- Middle Band: Left Edge (AI 3), Center Top-Down Arena, Right Edge (AI 1) -->
+        <section id="seat-3" class="edge edge-left" aria-label="AI 3">
+          <div class="edge-meta"></div>
+          <div class="edge-tiles-wrap">
+            <div class="edge-hand"></div>
+            <div class="edge-exposed"></div>
           </div>
         </section>
 
-        <section id="seat-1" class="seat-panel seat-side seat-right" aria-label="AI 1"></section>
-      </div>
+        <section class="arena" aria-label="Table center and discards">
+          <!-- 4 Directional Discard Rivers surrounding the Center Compass -->
+          <div id="discards-2" class="river river-top" aria-label="AI 2 discards"></div>
+          <div id="discards-3" class="river river-left" aria-label="AI 3 discards"></div>
 
-      <section class="my-area" aria-label="Your hand">
-        <div class="my-table-row">
-          <div id="my-header" class="my-header"></div>
-          <div id="my-melds" class="my-melds"></div>
-        </div>
-        <div id="warning" class="warning" role="status"></div>
-        <div id="actions" class="actions"></div>
-        <div class="tile-rack">
-          <div id="my-hand" class="hand"></div>
-        </div>
-      </section>
+          <div id="compass" class="center-compass" aria-label="Table status">
+            <div id="compass-seat-2" class="compass-seat cs-top"></div>
+            <div id="compass-seat-3" class="compass-seat cs-left"></div>
+            <div id="compass-core" class="compass-core"></div>
+            <div id="compass-seat-1" class="compass-seat cs-right"></div>
+            <div id="compass-seat-0" class="compass-seat cs-bottom"></div>
+          </div>
+
+          <div id="discards-1" class="river river-right" aria-label="AI 1 discards"></div>
+          <div id="discards-0" class="river river-bottom" aria-label="Your discards"></div>
+        </section>
+
+        <section id="seat-1" class="edge edge-right" aria-label="AI 1">
+          <div class="edge-meta"></div>
+          <div class="edge-tiles-wrap">
+            <div class="edge-exposed"></div>
+            <div class="edge-hand"></div>
+          </div>
+        </section>
+
+        <!-- Bottom Edge: Your Hand & Floating Action Overlay -->
+        <section id="seat-0" class="edge edge-bottom my-area" aria-label="Your hand">
+          <div class="floating-prompts">
+            <div id="warning" class="warning" role="status"></div>
+            <div id="actions" class="actions"></div>
+          </div>
+
+          <div class="my-felt-row">
+            <div id="my-melds" class="my-melds"></div>
+          </div>
+
+          <div class="hand-tray">
+            <div id="my-hand" class="hand"></div>
+          </div>
+        </section>
+      </div>
     </div>
   </main>
 

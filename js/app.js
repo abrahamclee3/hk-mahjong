@@ -15,8 +15,9 @@ import {
 import { groupsEl, tileEl, tilesEl } from './tiles.js';
 
 const HUMAN = 0;
-const AI_DELAY_MS = 350;
+const AI_DELAY_MS = 380;
 const DISPLAY_NAMES = ['You', 'AI 1', 'AI 2', 'AI 3'];
+const WIND_CHAR = { we: '東', ws: '南', ww: '西', wn: '北' };
 const DIFFICULTY_LABELS = { easy: 'Easy', medium: 'Medium', hard: 'Hard' };
 const STORAGE_DIFFICULTY_KEY = 'hk-mahjong-difficulty';
 
@@ -63,12 +64,8 @@ function saveDifficulty(diff) {
   }
 }
 
-/** Small labelled badge used in the compass bar. */
-function chip(className, label, ...content) {
-  const node = el('span', `chip${className ? ` ${className}` : ''}`);
-  if (label) node.append(el('span', 'chip-label', label));
-  node.append(...content);
-  return node;
+function formatScore(n) {
+  return n > 0 ? `+${n}` : String(n);
 }
 
 /**
@@ -82,18 +79,17 @@ function meldTiles(m, owner) {
   return m.tiles;
 }
 
-/** Seat name followed by that seat's wind tile and optional dealer pip. */
-function seatTag(seat, dealer, showDealer = false) {
-  const box = el('span', 'seat-tag');
-  box.append(el('span', 'seat-name', DISPLAY_NAMES[seat]), tileEl(seatWind(seat, dealer), { size: 'xs' }));
-  if (showDealer && seat === dealer) {
-    box.append(el('span', 'dealer-badge', 'Dealer'));
-  }
-  return box;
+function chip(className, label, ...content) {
+  const node = el('span', `chip${className ? ` ${className}` : ''}`);
+  if (label) node.append(el('span', 'chip-label', label));
+  node.append(...content);
+  return node;
 }
 
-function formatScore(n) {
-  return n > 0 ? `+${n}` : String(n);
+function seatTag(seat, dealer) {
+  const box = el('span', 'seat-tag');
+  box.append(el('span', 'seat-name', DISPLAY_NAMES[seat]), tileEl(seatWind(seat, dealer), { size: 'xs' }));
+  return box;
 }
 
 /** Seats that must respond before the game can move on. */
@@ -106,7 +102,6 @@ function actingSeats(s) {
 function newGame() {
   const minFaan = Number($('min-faan').value);
   const difficulty = getSelectedDifficulty();
-  // Randomness lives in the UI only; the engine is deterministic given the seed.
   const seed = Math.floor(Math.random() * 2 ** 31);
   state = createGame({ seed, minFaan, difficulty, dealer: 0, prevailingWind: 'we', scores: [0, 0, 0, 0] });
   step();
@@ -147,7 +142,7 @@ function step() {
   const current = state;
   const seat = seats[0];
   setTimeout(() => {
-    if (state !== current) return; // a new game or round started meanwhile
+    if (state !== current) return;
     const view = getPlayerView(state, seat);
     const action = chooseAction(view, getLegalActions(state, seat), state.difficulty);
     state = applyAction(state, seat, action);
@@ -157,8 +152,8 @@ function step() {
 
 function render() {
   const view = getPlayerView(state, HUMAN);
-  renderStatus(view);
   $('next-hand').hidden = state.phase !== 'over';
+  renderCompass(view);
   renderOpponents(view);
   renderDiscards(view);
   renderHand(view);
@@ -166,101 +161,165 @@ function render() {
   renderResult(view);
 }
 
-function renderStatus(v) {
-  const box = $('status');
-  box.replaceChildren();
+/**
+ * Center square compass: 4-way seat wind + score indicators on each edge,
+ * with round wind, wall count, min faan, AI difficulty, and active turn in the core.
+ */
+function renderCompass(v) {
+  const active = v.phase === 'over' ? [] : actingSeats(state);
 
-  if (v.phase === 'over') {
-    box.append(chip('phase', '', 'Hand over'));
-  } else if (v.phase === 'claim' && v.claim.kind !== 'discard') {
-    box.append(chip('phase', `${DISPLAY_NAMES[v.claim.discarder]} declares kong`, tileEl(v.claim.tile, { size: 'xs' })));
-  } else if (v.phase === 'claim') {
-    box.append(chip('phase', 'Claim on', tileEl(v.claim.tile, { size: 'xs' })));
-  } else {
-    box.append(chip('phase', '', v.turn === HUMAN ? 'Your turn' : `${DISPLAY_NAMES[v.turn]}'s turn`));
+  for (const seat of [0, 1, 2, 3]) {
+    const cell = $(`compass-seat-${seat}`);
+    if (!cell) continue;
+    const wind = seatWind(seat, v.dealer);
+    const isDealer = seat === v.dealer;
+    const isActive = active.includes(seat);
+    const sig = `${wind}|${v.scores[seat]}|${isDealer}|${isActive}`;
+    if (cell.dataset.sig === sig) continue;
+    cell.dataset.sig = sig;
+
+    cell.classList.toggle('is-active', isActive);
+    cell.classList.toggle('is-dealer', isDealer);
+    cell.replaceChildren(
+      el('span', 'cs-wind', WIND_CHAR[wind]),
+      el('span', 'cs-name', DISPLAY_NAMES[seat]),
+      el('span', `cs-score ${v.scores[seat] > 0 ? 'score-pos' : v.scores[seat] < 0 ? 'score-neg' : ''}`, formatScore(v.scores[seat])),
+    );
   }
 
-  box.append(
-    chip('', 'Round', tileEl(v.prevailingWind, { size: 'xs' })),
-    chip('', 'Wall', String(v.wallRemaining)),
-    chip('', 'Min faan', String(v.minFaan)),
-    chip('diff-chip', 'AI', DIFFICULTY_LABELS[v.difficulty] || v.difficulty),
+  const core = $('compass-core');
+  let phaseText = v.turn === HUMAN ? 'Your turn' : `${DISPLAY_NAMES[v.turn]}`;
+  if (v.phase === 'over') phaseText = 'Hand over';
+  else if (v.phase === 'claim' && v.claim.kind !== 'discard') phaseText = `${DISPLAY_NAMES[v.claim.discarder]} kong`;
+  else if (v.phase === 'claim') phaseText = 'Claim';
+
+  const coreSig = `${v.prevailingWind}|${v.wallRemaining}|${v.minFaan}|${v.difficulty}|${phaseText}`;
+  if (core.dataset.sig === coreSig) return;
+  core.dataset.sig = coreSig;
+
+  const diffLabel = DIFFICULTY_LABELS[v.difficulty] || v.difficulty;
+  core.replaceChildren(
+    el('div', 'core-round', `${WIND_CHAR[v.prevailingWind]} Round`),
+    el('div', 'core-wall', `${v.wallRemaining}`),
+    el('div', 'core-wall-label', 'Wall left'),
+    el('div', `core-turn${v.turn === HUMAN && v.phase === 'discard' ? ' is-yours' : ''}`, phaseText),
+    el('div', 'core-meta', `Min ${v.minFaan} · AI ${diffLabel}`),
   );
 }
 
+/**
+ * Render the 3 AI edges (Top = AI 2, Right = AI 1, Left = AI 3).
+ * Uses signature checks so unchanged opponent hands & melds are NEVER rebuilt.
+ */
 function renderOpponents(v) {
-  const active = actingSeats(state);
+  const active = v.phase === 'over' ? [] : actingSeats(state);
+
   for (const seat of [1, 2, 3]) {
     const panel = $(`seat-${seat}`);
     if (!panel) continue;
-    panel.replaceChildren();
-    panel.classList.toggle('is-active', v.phase !== 'over' && active.includes(seat));
+    const isActive = active.includes(seat);
+    panel.classList.toggle('is-active', isActive);
 
-    const header = el('div', 'seat-header');
-    header.append(seatTag(seat, v.dealer, true));
-    const scoreClass = v.scores[seat] > 0 ? 'score-pos' : v.scores[seat] < 0 ? 'score-neg' : '';
-    header.append(el('span', `seat-score ${scoreClass}`, `${formatScore(v.scores[seat])} pts`));
-    panel.append(header);
+    const isSide = seat === 1 || seat === 3;
 
-    const hidden = el('div', 'opp-hand');
-    hidden.append(tilesEl(Array(v.handCounts[seat]).fill('back'), { size: 'xs' }));
-    panel.append(hidden);
+    // Compact meta tag (only on edges if needed)
+    const meta = panel.querySelector('.edge-meta');
+    const wind = seatWind(seat, v.dealer);
+    const metaSig = `${wind}|${seat === v.dealer}`;
+    if (meta.dataset.sig !== metaSig) {
+      meta.dataset.sig = metaSig;
+      meta.replaceChildren(
+        el('span', 'edge-label', `${DISPLAY_NAMES[seat]} · ${WIND_CHAR[wind]}`),
+      );
+      if (seat === v.dealer) meta.append(el('span', 'dealer-dot', '東'));
+    }
 
-    if (v.melds[seat].length > 0 || v.flowers[seat].length > 0) {
-      const tableTiles = el('div', 'opp-exposed');
+    // Face-down hand tiles: pure CSS top-down backs (no SVG reparsing, zero flicker)
+    const handBox = panel.querySelector('.edge-hand');
+    const count = v.handCounts[seat];
+    const handSig = `${count}|${isSide}`;
+    if (handBox.dataset.sig !== handSig) {
+      handBox.dataset.sig = handSig;
+      handBox.replaceChildren();
+      for (let i = 0; i < count; i += 1) {
+        handBox.append(el('span', isSide ? 'opp-back opp-back-side' : 'opp-back opp-back-top'));
+      }
+    }
+
+    // Exposed melds & flowers
+    const exposedBox = panel.querySelector('.edge-exposed');
+    const meldSig = JSON.stringify(v.melds[seat]) + '|' + v.flowers[seat].join(',');
+    if (exposedBox.dataset.sig !== meldSig) {
+      exposedBox.dataset.sig = meldSig;
+      exposedBox.replaceChildren();
       if (v.melds[seat].length > 0) {
-        tableTiles.append(groupsEl(v.melds[seat].map((m) => meldTiles(m, seat)), { size: 'xs' }));
+        exposedBox.append(groupsEl(v.melds[seat].map((m) => meldTiles(m, seat)), { size: 'xs' }));
       }
       if (v.flowers[seat].length > 0) {
         const fl = el('span', 'flower-group');
         fl.append(tilesEl(v.flowers[seat], { size: 'xs' }));
-        tableTiles.append(fl);
+        exposedBox.append(fl);
       }
-      panel.append(tableTiles);
     }
   }
 }
 
+/**
+ * Render the 4 directional discard rivers around the center compass.
+ * Only appends/updates changed tiles instead of destroying the whole river every turn!
+ */
 function renderDiscards(v) {
-  const box = $('discards');
-  box.replaceChildren();
   for (const seat of [0, 1, 2, 3]) {
-    const row = el('div', 'discard-row');
-    row.append(seatTag(seat, v.dealer));
-    const pile = el('span', 'mj-row discard-pile');
+    const river = $(`discards-${seat}`);
+    if (!river) continue;
     const tiles = v.discards[seat];
     const highlightLast = v.phase === 'claim' && v.claim.kind === 'discard' && v.claim.discarder === seat;
-    if (tiles.length === 0) {
-      pile.append(el('span', 'empty-discard', '—'));
+    const listSig = tiles.join(',');
+
+    // Fast path: if only the highlight changed on the same tiles, just toggle .mj-last
+    if (river.dataset.listSig === listSig) {
+      const nodes = river.children;
+      for (let i = 0; i < nodes.length; i += 1) {
+        nodes[i].classList.toggle('mj-last', highlightLast && i === nodes.length - 1);
+      }
+      continue;
+    }
+
+    // Incremental append when 1 new discard was added (the common case!)
+    const prevCount = Number(river.dataset.count || 0);
+    if (tiles.length === prevCount + 1 && river.dataset.listSig && listSig.startsWith(river.dataset.listSig)) {
+      if (river.lastElementChild) river.lastElementChild.classList.remove('mj-last');
+      river.append(tileEl(tiles[tiles.length - 1], {
+        size: 'sm',
+        className: highlightLast ? 'mj-last' : '',
+      }));
     } else {
+      river.replaceChildren();
       tiles.forEach((tile, i) => {
         const last = highlightLast && i === tiles.length - 1;
-        pile.append(tileEl(tile, { size: 'sm', className: last ? 'mj-last' : '' }));
+        river.append(tileEl(tile, { size: 'sm', className: last ? 'mj-last' : '' }));
       });
     }
-    row.append(pile);
-    box.append(row);
+
+    river.dataset.listSig = listSig;
+    river.dataset.count = String(tiles.length);
   }
 }
 
+/**
+ * Render the player's bottom hand and exposed sets.
+ * Memoizes the hand tiles so AI turns NEVER destroy or redraw your hand SVGs!
+ */
 function renderHand(v) {
-  const header = $('my-header');
-  header.replaceChildren();
-  header.append(seatTag(HUMAN, v.dealer, true));
-  const scoreClass = v.scores[HUMAN] > 0 ? 'score-pos' : v.scores[HUMAN] < 0 ? 'score-neg' : '';
-  header.append(el('span', `seat-score ${scoreClass}`, `${formatScore(v.scores[HUMAN])} pts`));
-  const myArea = header.closest('.my-area');
-  if (myArea) {
-    myArea.classList.toggle('is-active', v.phase !== 'over' && actingSeats(state).includes(HUMAN));
-  }
+  const myArea = $('seat-0');
+  const isMyTurn = v.phase !== 'over' && actingSeats(state).includes(HUMAN);
+  myArea.classList.toggle('is-active', isMyTurn);
 
-  const box = $('my-hand');
-  box.replaceChildren();
   const discardable = new Set(
     getLegalActions(state, HUMAN).filter((a) => a.type === 'discard').map((a) => a.tile),
   );
+  const canDiscard = discardable.size > 0;
 
-  // Separate the single newly drawn tile on the right, just like a real mahjong rack
   let drawnTile = v.lastDrawnTile;
   const handCopy = [...v.myHand];
   if (drawnTile) {
@@ -270,34 +329,58 @@ function renderHand(v) {
   }
   const ordered = sortTiles(handCopy);
 
-  const appendTileBtn = (tile, isDrawn) => {
-    const btn = el('button', `tile${isDrawn ? ' tile-drawn' : ''}`);
-    btn.type = 'button';
-    btn.disabled = !discardable.has(tile);
-    btn.append(tileEl(tile, { size: 'lg' }));
-    const label = tileEl(tile).title;
-    btn.setAttribute('aria-label', discardable.has(tile) ? `Discard ${label}` : label);
-    btn.addEventListener('click', () => humanAct({ type: 'discard', tile }));
-    box.append(btn);
-  };
+  const box = $('my-hand');
+  box.classList.toggle('can-discard', canDiscard);
 
-  for (const tile of ordered) appendTileBtn(tile, false);
-  if (drawnTile) appendTileBtn(drawnTile, true);
+  const handSig = `${ordered.join(',')}|${drawnTile || ''}`;
+  if (box.dataset.sig !== handSig) {
+    box.dataset.sig = handSig;
+    box.replaceChildren();
 
-  const mine = el('div', 'my-extras');
-  if (v.melds[HUMAN].length > 0) {
-    const melds = el('div', 'tile-line');
-    melds.append(el('span', 'line-label', 'Sets'));
-    melds.append(groupsEl(v.melds[HUMAN].map((m) => meldTiles(m, HUMAN)), { size: 'sm' }));
-    mine.append(melds);
+    const appendTileBtn = (tile, isDrawn) => {
+      const btn = el('button', `tile${isDrawn ? ' tile-drawn' : ''}`);
+      btn.type = 'button';
+      btn.dataset.tile = tile;
+      const tNode = tileEl(tile, { size: 'lg' });
+      btn.append(tNode);
+      btn.addEventListener('click', () => {
+        if (!btn.disabled) humanAct({ type: 'discard', tile });
+      });
+      box.append(btn);
+    };
+
+    for (const tile of ordered) appendTileBtn(tile, false);
+    if (drawnTile) appendTileBtn(drawnTile, true);
   }
-  if (v.flowers[HUMAN].length > 0) {
-    const flowers = el('div', 'tile-line');
-    flowers.append(el('span', 'line-label', 'Flowers'));
-    flowers.append(tilesEl(v.flowers[HUMAN], { size: 'sm' }));
-    mine.append(flowers);
+
+  // Update disabled state & aria-label in place without touching the SVG DOM
+  for (const btn of box.children) {
+    const tile = btn.dataset.tile;
+    const ok = discardable.has(tile);
+    btn.disabled = !ok;
+    const label = btn.firstElementChild?.title || tile;
+    btn.setAttribute('aria-label', ok ? `Discard ${label}` : label);
   }
-  $('my-melds').replaceChildren(mine);
+
+  // Exposed sets & flowers
+  const meldBox = $('my-melds');
+  const meldSig = JSON.stringify(v.melds[HUMAN]) + '|' + v.flowers[HUMAN].join(',');
+  if (meldBox.dataset.sig !== meldSig) {
+    meldBox.dataset.sig = meldSig;
+    meldBox.replaceChildren();
+    if (v.melds[HUMAN].length > 0) {
+      const melds = el('div', 'tile-line');
+      melds.append(el('span', 'line-label', 'Sets'));
+      melds.append(groupsEl(v.melds[HUMAN].map((m) => meldTiles(m, HUMAN)), { size: 'sm' }));
+      meldBox.append(melds);
+    }
+    if (v.flowers[HUMAN].length > 0) {
+      const flowers = el('div', 'tile-line');
+      flowers.append(el('span', 'line-label', 'Flowers'));
+      flowers.append(tilesEl(v.flowers[HUMAN], { size: 'sm' }));
+      meldBox.append(flowers);
+    }
+  }
 }
 
 /** Button content for a legal non-discard action: a word plus the tiles involved. */
@@ -322,36 +405,39 @@ function actionContent(action) {
 
 function renderActions() {
   const box = $('actions');
-  box.replaceChildren();
-  $('warning').textContent = '';
-
   const nonDiscards = getLegalActions(state, HUMAN).filter((a) => a.type !== 'discard');
-  box.classList.toggle('has-actions', nonDiscards.length > 0);
+  const actionSig = JSON.stringify(nonDiscards) + '|' + (state.claim?.tile || '');
 
-  for (const action of nonDiscards) {
-    const variant = action.type === 'win' || action.type === 'selfWin'
-      ? 'action-win'
-      : action.type === 'pass'
-        ? 'action-pass'
-        : 'action-meld';
-    const btn = el('button', `action ${variant}`);
-    btn.type = 'button';
-    btn.append(...actionContent(action));
-    btn.addEventListener('click', () => humanAct(action));
-    box.append(btn);
+  if (box.dataset.sig !== actionSig) {
+    box.dataset.sig = actionSig;
+    box.replaceChildren();
+    box.classList.toggle('has-actions', nonDiscards.length > 0);
+
+    for (const action of nonDiscards) {
+      const variant = action.type === 'win' || action.type === 'selfWin'
+        ? 'action-win'
+        : action.type === 'pass'
+          ? 'action-pass'
+          : 'action-meld';
+      const btn = el('button', `action ${variant}`);
+      btn.type = 'button';
+      btn.append(...actionContent(action));
+      btn.addEventListener('click', () => humanAct(action));
+      box.append(btn);
+    }
   }
 
-  // Explain why a winning hand cannot be declared.
   let preview = null;
   if (state.phase === 'claim' && state.claim.pending.includes(HUMAN)) {
     preview = previewWin(state, HUMAN, { tile: state.claim.tile });
   } else if (state.phase === 'discard' && state.turn === HUMAN && state.justDrew) {
     preview = previewWin(state, HUMAN, { selfDrawn: true });
   }
-  if (preview && !preview.meetsMinimum) {
-    const items = preview.items.map((i) => HAND_NAMES[i.id]).join(', ') || 'chicken hand';
-    $('warning').textContent = `Winning hand worth ${preview.faan} faan, below the minimum of `
-      + `${state.minFaan}. Scoring: ${items}.`;
+  const warningText = preview && !preview.meetsMinimum
+    ? `Winning hand worth ${preview.faan} faan, below minimum ${state.minFaan} (${preview.items.map((i) => HAND_NAMES[i.id]).join(', ') || 'chicken hand'}).`
+    : '';
+  if ($('warning').textContent !== warningText) {
+    $('warning').textContent = warningText;
   }
 }
 
@@ -359,8 +445,14 @@ function renderResult(v) {
   const backdrop = $('result-backdrop');
   const box = $('result');
   backdrop.hidden = v.phase !== 'over';
+  if (v.phase !== 'over') {
+    box.dataset.sig = '';
+    return;
+  }
+  const resSig = JSON.stringify(v.result);
+  if (box.dataset.sig === resSig) return;
+  box.dataset.sig = resSig;
   box.replaceChildren();
-  if (v.phase !== 'over') return;
 
   const r = v.result;
   if (r.draw) {
@@ -439,7 +531,7 @@ function init() {
     saveDifficulty(diff);
     if (state) {
       state = { ...state, difficulty: diff };
-      renderStatus(getPlayerView(state, HUMAN));
+      renderCompass(getPlayerView(state, HUMAN));
     }
   });
 
