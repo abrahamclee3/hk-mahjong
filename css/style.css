@@ -81,6 +81,13 @@ div[hidden] {
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
 }
 
+.topbar-main {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
 .brand {
   display: flex;
   align-items: center;
@@ -436,8 +443,8 @@ div[hidden] {
     0 6px 18px rgba(0, 0, 0, 0.5),
     inset 0 1px 0 rgba(255, 255, 255, 0.1);
   display: grid;
-  grid-template-columns: 32px 1fr 32px;
-  grid-template-rows: 30px 1fr 30px;
+  grid-template-columns: 32px minmax(0, 1fr) 32px;
+  grid-template-rows: 30px minmax(0, 1fr) 30px;
   grid-template-areas:
     ".    top    ."
     "left core   right"
@@ -530,6 +537,7 @@ div[hidden] {
   font-size: 0.78rem;
   font-weight: 700;
   color: #f0d388;
+  white-space: nowrap;
 }
 
 .core-wall {
@@ -545,6 +553,7 @@ div[hidden] {
   text-transform: uppercase;
   letter-spacing: 0.08em;
   color: var(--ivory-muted);
+  white-space: nowrap;
 }
 
 .core-turn {
@@ -555,6 +564,7 @@ div[hidden] {
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.1);
   color: var(--ivory);
+  white-space: nowrap;
 }
 
 .core-turn.is-yours {
@@ -1104,12 +1114,16 @@ th {
   }
 
   .topbar {
-    padding: 5px 8px;
-    gap: 4px 8px;
+    padding: 6px 10px;
+    gap: 5px 8px;
+  }
+
+  .topbar-main {
+    width: 100%;
   }
 
   .topbar h1 {
-    font-size: 0.92rem;
+    font-size: 0.94rem;
   }
 
   .brand-seal {
@@ -1202,8 +1216,8 @@ th {
   }
 
   .arena {
-    grid-template-columns: minmax(44px, 1fr) 104px minmax(44px, 1fr);
-    grid-template-rows: minmax(52px, 1fr) 104px minmax(52px, 1fr);
+    grid-template-columns: minmax(44px, 1fr) 110px minmax(44px, 1fr);
+    grid-template-rows: minmax(52px, 1fr) 110px minmax(52px, 1fr);
     gap: 4px;
     padding: 4px;
   }
@@ -1214,37 +1228,44 @@ th {
   }
 
   .center-compass {
-    width: 104px;
-    height: 104px;
+    width: 110px;
+    height: 110px;
     border-radius: 9px;
-    grid-template-columns: 20px 1fr 20px;
-    grid-template-rows: 18px 1fr 18px;
+    grid-template-columns: 20px minmax(0, 1fr) 20px;
+    grid-template-rows: 19px minmax(0, 1fr) 19px;
     padding: 3px;
   }
 
+  .compass-core {
+    padding: 2px;
+    gap: 1px;
+  }
+
   .cs-wind {
-    font-size: 0.72rem;
+    font-size: 0.7rem;
   }
 
   .cs-score {
-    font-size: 0.62rem;
+    font-size: 0.6rem;
   }
 
   .core-round {
-    font-size: 0.68rem;
+    font-size: 0.64rem;
   }
 
   .core-wall {
     font-size: 1rem;
+    line-height: 1;
   }
 
   .core-wall-label {
-    font-size: 0.52rem;
+    display: none;
   }
 
   .core-turn {
-    font-size: 0.62rem;
+    font-size: 0.58rem;
     padding: 1px 5px;
+    margin-top: 1px;
   }
 
   .core-meta {
@@ -1342,8 +1363,8 @@ th {
   .center-compass {
     width: 98px;
     height: 98px;
-    grid-template-columns: 17px 1fr 17px;
-    grid-template-rows: 16px 1fr 16px;
+    grid-template-columns: 17px minmax(0, 1fr) 17px;
+    grid-template-rows: 16px minmax(0, 1fr) 16px;
     padding: 2px;
   }
 
