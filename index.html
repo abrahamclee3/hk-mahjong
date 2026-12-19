@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Hong Kong Mahjong</title>
-  <meta name="theme-color" content="#1b5e3b" />
+  <meta name="theme-color" content="#0f3523" />
   <link rel="manifest" href="manifest.webmanifest" />
   <link rel="icon" href="./icons/icon.svg" type="image/svg+xml" />
   <link rel="apple-touch-icon" sizes="192x192" href="icons/apple-touch-icon.png" />
@@ -13,38 +13,98 @@
   <meta name="apple-mobile-web-app-title" content="HK Mahjong" />
   <link rel="stylesheet" href="css/style.css" />
 </head>
-<body>
-  <header>
-    <h1>Hong Kong Mahjong</h1>
-    <nav><a href="hands.html">Hands &amp; Points</a></nav>
+<body class="game-page">
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-seal" aria-hidden="true">麻雀</span>
+      <h1>Hong Kong Mahjong</h1>
+    </div>
+
+    <div class="controls">
+      <label class="control-field">
+        <span>Difficulty</span>
+        <select id="difficulty" aria-label="AI difficulty">
+          <option value="easy">Easy</option>
+          <option value="medium" selected>Medium</option>
+          <option value="hard">Hard</option>
+        </select>
+      </label>
+      <label class="control-field">
+        <span>Min faan</span>
+        <select id="min-faan" aria-label="Minimum faan to win"></select>
+      </label>
+      <button id="new-game" class="btn-wood" type="button">New game</button>
+      <button id="next-hand" class="btn-gold" type="button" hidden>Next hand</button>
+      <nav><a class="nav-link" href="hands.html">Hands &amp; Points</a></nav>
+    </div>
   </header>
 
-  <section class="controls">
-    <label>Minimum faan to win
-      <select id="min-faan"></select>
-    </label>
-    <button id="new-game" type="button">New game</button>
-    <button id="next-hand" type="button" hidden>Next hand</button>
-  </section>
+  <main class="table-stage">
+    <div class="table-frame">
+      <div class="table-board">
+        <!-- Top Edge: AI 2 (Across) -->
+        <section id="seat-2" class="edge edge-top" aria-label="AI 2">
+          <div class="edge-meta"></div>
+          <div class="edge-hand"></div>
+          <div class="edge-exposed"></div>
+        </section>
 
-  <div id="status" class="status"></div>
+        <!-- Middle Band: Left Edge (AI 3), Center Top-Down Arena, Right Edge (AI 1) -->
+        <section id="seat-3" class="edge edge-left" aria-label="AI 3">
+          <div class="edge-meta"></div>
+          <div class="edge-tiles-wrap">
+            <div class="edge-hand"></div>
+            <div class="edge-exposed"></div>
+          </div>
+        </section>
 
-  <section id="opponents" class="opponents"></section>
+        <section class="arena" aria-label="Table center and discards">
+          <!-- 4 Directional Discard Rivers surrounding the Center Compass -->
+          <div id="discards-2" class="river river-top" aria-label="AI 2 discards"></div>
+          <div id="discards-3" class="river river-left" aria-label="AI 3 discards"></div>
 
-  <section class="discards">
-    <h2>Discards</h2>
-    <div id="discards"></div>
-  </section>
+          <div id="compass" class="center-compass" aria-label="Table status">
+            <div id="compass-seat-2" class="compass-seat cs-top"></div>
+            <div id="compass-seat-3" class="compass-seat cs-left"></div>
+            <div id="compass-core" class="compass-core"></div>
+            <div id="compass-seat-1" class="compass-seat cs-right"></div>
+            <div id="compass-seat-0" class="compass-seat cs-bottom"></div>
+          </div>
 
-  <section class="my-area">
-    <h2>Your hand</h2>
-    <div id="my-melds"></div>
-    <div id="my-hand" class="hand"></div>
-    <div id="warning" class="warning"></div>
-    <div id="actions" class="actions"></div>
-  </section>
+          <div id="discards-1" class="river river-right" aria-label="AI 1 discards"></div>
+          <div id="discards-0" class="river river-bottom" aria-label="Your discards"></div>
+        </section>
 
-  <section id="result" class="result" hidden></section>
+        <section id="seat-1" class="edge edge-right" aria-label="AI 1">
+          <div class="edge-meta"></div>
+          <div class="edge-tiles-wrap">
+            <div class="edge-exposed"></div>
+            <div class="edge-hand"></div>
+          </div>
+        </section>
+
+        <!-- Bottom Edge: Your Hand & Floating Action Overlay -->
+        <section id="seat-0" class="edge edge-bottom my-area" aria-label="Your hand">
+          <div class="floating-prompts">
+            <div id="warning" class="warning" role="status"></div>
+            <div id="actions" class="actions"></div>
+          </div>
+
+          <div class="my-felt-row">
+            <div id="my-melds" class="my-melds"></div>
+          </div>
+
+          <div class="hand-tray">
+            <div id="my-hand" class="hand"></div>
+          </div>
+        </section>
+      </div>
+    </div>
+  </main>
+
+  <div id="result-backdrop" class="result-backdrop" hidden>
+    <section id="result" class="result-modal" role="dialog" aria-modal="true" aria-label="Hand result"></section>
+  </div>
 
   <script type="module" src="js/app.js"></script>
   <script type="module" src="js/pwa.js"></script>
