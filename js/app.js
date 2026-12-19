@@ -362,6 +362,25 @@ function renderHand(v) {
     btn.setAttribute('aria-label', ok ? `Discard ${label}` : label);
   }
 
+  // Your seat + running score pill (gains/losses always clearly visible)
+  const scoreBar = $('my-score-bar');
+  if (scoreBar) {
+    const myScore = v.scores[HUMAN];
+    const myWind = seatWind(HUMAN, v.dealer);
+    const isDealer = v.dealer === HUMAN;
+    const scoreSig = `${myWind}|${myScore}|${isDealer}`;
+    if (scoreBar.dataset.sig !== scoreSig) {
+      scoreBar.dataset.sig = scoreSig;
+      const cls = myScore > 0 ? 'gain' : myScore < 0 ? 'loss' : '';
+      const pill = el('span', `my-score-pill ${cls}`);
+      pill.append(
+        el('span', 'my-score-label', `You · ${WIND_CHAR[myWind]}`),
+        el('span', 'my-score-val', `${formatScore(myScore)} pts`),
+      );
+      scoreBar.replaceChildren(pill);
+    }
+  }
+
   // Exposed sets & flowers
   const meldBox = $('my-melds');
   const meldSig = JSON.stringify(v.melds[HUMAN]) + '|' + v.flowers[HUMAN].join(',');
@@ -498,8 +517,12 @@ function renderResult(v) {
 
   const payments = el('div', 'payments');
   r.deltas.forEach((d, i) => {
-    const cell = el('span', `chip ${d > 0 ? 'gain' : d < 0 ? 'loss' : ''}`);
-    cell.append(seatTag(i, v.dealer), ` ${formatScore(d)}`);
+    const cell = el('span', `chip ${d > 0 ? 'gain' : d < 0 ? 'loss' : ''}${i === HUMAN ? ' is-you' : ''}`);
+    cell.append(
+      seatTag(i, v.dealer),
+      el('span', 'delta-val', ` ${formatScore(d)}`),
+      el('span', 'total-val', ` (Total ${formatScore(v.scores[i])})`),
+    );
     payments.append(cell);
   });
   box.append(payments);
