@@ -223,7 +223,7 @@ function step(delayMs = AI_TURN_DELAY_MS) {
 function render() {
   const view = getPlayerView(state, HUMAN);
   $('next-hand').hidden = state.phase !== 'over';
-  renderCompass(view);
+  renderTableStatus(view);
   renderOpponents(view);
   renderDiscards(view);
   renderHand(view);
@@ -232,32 +232,13 @@ function render() {
 }
 
 /**
- * Center square compass: 4-way seat wind + score indicators on each edge,
- * with round wind, wall count, min faan, AI difficulty, and active turn in the core.
+ * Compact status strip along the upper edge of the discard arena:
+ * round wind, remaining wall count, active turn / AI callout, and rules summary.
  */
-function renderCompass(v) {
-  const active = v.phase === 'over' ? [] : activeSeats(state);
+function renderTableStatus(v) {
+  const bar = $('table-status');
+  if (!bar) return;
 
-  for (const seat of [0, 1, 2, 3]) {
-    const cell = $(`compass-seat-${seat}`);
-    if (!cell) continue;
-    const wind = seatWind(seat, v.dealer);
-    const isDealer = seat === v.dealer;
-    const isActive = active.includes(seat);
-    const sig = `${wind}|${v.scores[seat]}|${isDealer}|${isActive}`;
-    if (cell.dataset.sig === sig) continue;
-    cell.dataset.sig = sig;
-
-    cell.classList.toggle('is-active', isActive);
-    cell.classList.toggle('is-dealer', isDealer);
-    cell.replaceChildren(
-      el('span', 'cs-wind', WIND_CHAR[wind]),
-      el('span', 'cs-name', DISPLAY_NAMES[seat]),
-      el('span', `cs-score ${v.scores[seat] > 0 ? 'score-pos' : v.scores[seat] < 0 ? 'score-neg' : ''}`, formatScore(v.scores[seat])),
-    );
-  }
-
-  const core = $('compass-core');
   let phaseText = v.turn === HUMAN ? 'Your turn' : `${DISPLAY_NAMES[v.turn]}`;
   let turnClass = v.turn === HUMAN && v.phase === 'discard' ? ' is-yours' : '';
 
@@ -275,22 +256,21 @@ function renderCompass(v) {
     turnClass = '';
   }
 
-  const coreSig = `${v.prevailingWind}|${v.wallRemaining}|${v.minFaan}|${v.difficulty}|${phaseText}|${turnClass}`;
-  if (core.dataset.sig === coreSig) return;
-  core.dataset.sig = coreSig;
+  const sig = `${v.prevailingWind}|${v.wallRemaining}|${v.minFaan}|${v.difficulty}|${phaseText}|${turnClass}`;
+  if (bar.dataset.sig === sig) return;
+  bar.dataset.sig = sig;
 
   const diffLabel = DIFFICULTY_LABELS[v.difficulty] || v.difficulty;
-  core.replaceChildren(
-    el('div', 'core-round', `${WIND_CHAR[v.prevailingWind]} Round`),
-    el('div', 'core-wall', `${v.wallRemaining}`),
-    el('div', 'core-wall-label', 'Wall left'),
-    el('div', `core-turn${turnClass}`, phaseText),
-    el('div', 'core-meta', `Min ${v.minFaan} · AI ${diffLabel}`),
+  bar.replaceChildren(
+    el('span', 'ts-round', `${WIND_CHAR[v.prevailingWind]} Round`),
+    el('span', 'ts-wall', `${v.wallRemaining} left`),
+    el('span', `core-turn${turnClass}`, phaseText),
+    el('span', 'ts-meta', `Min ${v.minFaan} · ${diffLabel}`),
   );
 }
 
 /**
- * Render the 3 AI edges (Top = AI 2, Right = AI 1, Left = AI 3).
+ * Render the 3 AI edges (Top = AI 2, Right = AI 1, Left = AI 3) including each AI's score.
  * Uses signature checks so unchanged opponent hands & melds are NEVER rebuilt.
  */
 function renderOpponents(v) {
@@ -304,14 +284,17 @@ function renderOpponents(v) {
 
     const isSide = seat === 1 || seat === 3;
 
-    // Compact meta tag (only on edges if needed)
+    // Compact meta tag with name, seat wind, and running score
     const meta = panel.querySelector('.edge-meta');
     const wind = seatWind(seat, v.dealer);
-    const metaSig = `${wind}|${seat === v.dealer}`;
+    const score = v.scores[seat];
+    const metaSig = `${wind}|${seat === v.dealer}|${score}`;
     if (meta.dataset.sig !== metaSig) {
       meta.dataset.sig = metaSig;
+      const scoreCls = score > 0 ? 'score-pos' : score < 0 ? 'score-neg' : '';
       meta.replaceChildren(
         el('span', 'edge-label', `${DISPLAY_NAMES[seat]} · ${WIND_CHAR[wind]}`),
+        el('span', `edge-score ${scoreCls}`, formatScore(score)),
       );
       if (seat === v.dealer) meta.append(el('span', 'dealer-dot', '東'));
     }
@@ -637,7 +620,7 @@ function init() {
     saveDifficulty(diff);
     if (state) {
       state = { ...state, difficulty: diff };
-      renderCompass(getPlayerView(state, HUMAN));
+      renderTableStatus(getPlayerView(state, HUMAN));
     }
   });
 
