@@ -6,7 +6,7 @@ export const HAND_TILES = {
   allPungs: 'c1 c1 c1 | d5 d5 d5 | b9 b9 b9 | b7 b7 b7 | dw dw',
   mixedOneSuit: 'd1 d2 d3 | d4 d5 d6 | d7 d8 d9 | we we we | dr dr',
   pureOneSuit: 'c1 c1 | c2 c2 c2 | c3 c4 c5 | c5 c6 c7 | c7 c8 c9',
-  mixedTerminals: 'c1 c1 c1 | d9 d9 d9 | b7 b8 b9 | we we we | dr dr',
+  mixedTerminals: 'c1 c1 c1 | d9 d9 d9 | b1 b1 b1 | we we we | dr dr',
 
   dragonPung: 'dg dg dg',
   smallThreeDragons: 'dr dr dr | dg dg dg | dw dw',

@@ -82,9 +82,9 @@ export const HANDS = [
   { id: 'pureOneSuit', name: 'Pure one suit', category: 'Basic', faan: 7,
     description: 'Only one suit and no honors.',
     example: '1-1 Char pair, 2-2-2, 3-4-5, 5-6-7, 7-8-9 Char' },
-  { id: 'mixedTerminals', name: 'Mixed terminals', category: 'Basic', faan: 7,
-    description: 'Every set and the pair contains a terminal (1 or 9) or an honor.',
-    example: '1 Char x3, 9 Dot x3, 7-8-9 Bam, East x3, Red Red' },
+  { id: 'mixedTerminals', name: 'Mixed terminals', category: 'Basic', faan: 4,
+    description: 'Every tile is a terminal (1 or 9) or an honor (all pungs/kongs and a pair, mixing terminals and honors).',
+    example: '1 Char x3, 9 Dot x3, 1 Bam x3, East x3, Red Red' },
 
   { id: 'dragonPung', name: 'Dragon pung', category: 'Dragons', faan: 1,
     description: 'Each pung of Red, Green or White dragon scores 1 faan.',
@@ -399,21 +399,26 @@ function decompositionItems(hand, d, ctx, tiles) {
     for (let i = 0; i < dragonPungs; i += 1) add('dragonPung');
   }
 
-  // Sets structure
+  // Sets structure & Mixed Terminals (all tiles are 1, 9, or honor; replaces All Pungs)
+  const isMixedTerminals = tiles.every(isTerminalOrHonor);
   if (chows.length === 4) add('commonHand');
-  if (pungs.length === 4) add('allPungs');
+  if (isMixedTerminals) add('mixedTerminals');
+  else if (pungs.length === 4) add('allPungs');
 
   // Suits
   const suits = new Set(tiles.filter(isNumbered).map((t) => suitOf(t)));
   if (suits.size === 1) add(tiles.some(isHonor) ? 'mixedOneSuit' : 'pureOneSuit');
 
-  // Terminals and honors in every set and the pair
-  if (sets.every((s) => s.tiles.some(isTerminalOrHonor)) && isTerminalOrHonor(d.pair)) {
-    add('mixedTerminals');
+  // Concealment (a pung completed by another player's discard is not concealed)
+  let concealedPungs = pungs.filter((s) => s.concealed).length;
+  if (!ctx.selfDrawn && ctx.winningTile) {
+    const winTileInPairOrChow =
+      d.pair === ctx.winningTile ||
+      d.sets.some((s) => s.type === 'chow' && s.tiles.includes(ctx.winningTile));
+    if (!winTileInPairOrChow && d.sets.some((s) => s.type === 'pung' && s.tiles[0] === ctx.winningTile)) {
+      concealedPungs = Math.max(0, concealedPungs - 1);
+    }
   }
-
-  // Concealment
-  const concealedPungs = pungs.filter((s) => s.concealed).length;
   if (concealedPungs === 4) add('fourConcealedPungs');
   else if (concealedPungs === 3) add('threeConcealedPungs');
 
@@ -426,9 +431,11 @@ function decompositionItems(hand, d, ctx, tiles) {
   if (ctx.robbingKong) add('robbingKong');
   if (ctx.kongReplacement) add('kongReplacement');
 
-  // Flowers
+  // Flowers (own flower follows seat wind: East=1/5, South=2/6, West=3/7, North=4/8)
   const flowers = ctx.flowers || [];
-  const own = [`f${ctx.seat + 1}`, `f${ctx.seat + 5}`];
+  const windIdx = WINDS.indexOf(ctx.seatWind);
+  const seatNum = (windIdx !== -1 ? windIdx : ctx.seat) + 1;
+  const own = [`f${seatNum}`, `f${seatNum + 4}`];
   for (const f of flowers) if (own.includes(f)) add('ownFlower');
   if (['f1', 'f2', 'f3', 'f4'].every((f) => flowers.includes(f))) add('flowerSet');
   if (['f5', 'f6', 'f7', 'f8'].every((f) => flowers.includes(f))) add('flowerSet');
@@ -547,35 +554,41 @@ export function createGame({
   return s;
 }
 
-/** Move flowers out of a hand and replace each from the end of the wall. */
+/**
+ * Move flowers out of a hand and replace each from the end of the wall.
+ * Returns false if a flower was drawn when the wall was empty (triggers exhaustive draw).
+ */
 function replaceFlowers(s, seat) {
   let idx;
   while ((idx = s.hands[seat].findIndex((t) => t[0] === 'f')) !== -1) {
     const [flower] = s.hands[seat].splice(idx, 1);
     s.flowers[seat].push(flower);
-    if (s.wall.length === 0) break;
+    if (s.wall.length === 0) return false;
     s.hands[seat].push(s.wall.pop());
   }
+  return true;
 }
 
-/** Draw from the front of the wall. Returns false when the wall is empty. */
+/** Draw from the front of the wall. Returns false when the wall is exhausted (including flower replacement). */
 function drawTile(s, seat) {
   if (s.wall.length === 0) return false;
   s.hands[seat].push(s.wall.shift());
-  replaceFlowers(s, seat);
+  if (!replaceFlowers(s, seat)) return false;
   s.lastDrawnTile = s.hands[seat][s.hands[seat].length - 1] || null;
   s.lastDrawWasLast = s.wall.length === 0;
   s.replacementDraw = false;
   return true;
 }
 
-/** Kong replacement: draw from the back of the wall. Callers ensure the wall is not empty. */
+/** Kong replacement: draw from the back of the wall. Returns false if flower replacement exhausts the wall. */
 function drawReplacement(s, seat) {
+  if (s.wall.length === 0) return false;
   s.hands[seat].push(s.wall.pop());
-  replaceFlowers(s, seat);
+  if (!replaceFlowers(s, seat)) return false;
   s.lastDrawnTile = s.hands[seat][s.hands[seat].length - 1] || null;
   s.lastDrawWasLast = s.wall.length === 0;
   s.replacementDraw = true;
+  return true;
 }
 
 /** Remove `n` copies of `tile` from a hand in place. */
@@ -619,11 +632,12 @@ function endExhaustive(s) {
   };
 }
 
-function buildCtx(s, seat, selfDrawn) {
+function buildCtx(s, seat, selfDrawn, winningTile = null) {
   const robbing = !selfDrawn && isRobWindow(s);
   return {
     seat,
     selfDrawn,
+    winningTile: selfDrawn ? null : winningTile,
     seatWind: seatWind(seat, s.dealer),
     prevailingWind: s.prevailingWind,
     flowers: s.flowers[seat],
@@ -637,8 +651,8 @@ function buildCtx(s, seat, selfDrawn) {
 }
 
 /** Winning result if concealed tiles win and meet the minimum; otherwise null. */
-function winFor(s, seat, concealed, selfDrawn) {
-  const result = scoreWin({ concealed, melds: s.melds[seat] }, buildCtx(s, seat, selfDrawn));
+function winFor(s, seat, concealed, selfDrawn, winningTile = null) {
+  const result = scoreWin({ concealed, melds: s.melds[seat] }, buildCtx(s, seat, selfDrawn, winningTile));
   return result && result.faan >= s.minFaan ? result : null;
 }
 
@@ -648,7 +662,7 @@ function winFor(s, seat, concealed, selfDrawn) {
  */
 export function previewWin(state, seat, { tile = null, selfDrawn = false } = {}) {
   const concealed = selfDrawn ? state.hands[seat] : [...state.hands[seat], tile];
-  const result = scoreWin({ concealed, melds: state.melds[seat] }, buildCtx(state, seat, selfDrawn));
+  const result = scoreWin({ concealed, melds: state.melds[seat] }, buildCtx(state, seat, selfDrawn, tile));
   return result ? { ...result, meetsMinimum: result.faan >= state.minFaan } : null;
 }
 
@@ -708,7 +722,7 @@ function kongActions(s, seat) {
 
 /** Winning result if `seat` may rob the kong in the current rob window; otherwise null. */
 function robWin(s, seat) {
-  const r = winFor(s, seat, [...s.hands[seat], s.claim.tile], false);
+  const r = winFor(s, seat, [...s.hands[seat], s.claim.tile], false, s.claim.tile);
   if (!r) return null;
   if (s.claim.kind === 'concealedKong' && !r.items.some((i) => i.id === 'thirteenOrphans')) return null;
   return r;
@@ -720,11 +734,11 @@ function claimActions(s, seat) {
   }
   const tile = s.claim.tile;
   const hand = s.hands[seat];
-  const canMeld = s.melds[seat].length < 4;
+  const canMeld = s.melds[seat].length < 4 && s.wall.length > 0;
   const held = hand.filter((t) => t === tile).length;
   const actions = [];
-  if (winFor(s, seat, [...hand, tile], false)) actions.push({ type: 'win' });
-  if (canMeld && held >= 3 && s.wall.length > 0) actions.push({ type: 'kong' });
+  if (winFor(s, seat, [...hand, tile], false, tile)) actions.push({ type: 'win' });
+  if (canMeld && held >= 3) actions.push({ type: 'kong' });
   if (canMeld && held >= 2) actions.push({ type: 'pung' });
   if (canMeld && seat === nextSeat(s.claim.discarder)) {
     for (const tiles of chowOptions(hand, tile)) actions.push({ type: 'chow', tiles });
@@ -805,9 +819,12 @@ function openRobWindow(s, seat, tile, kind) {
 /** Finish a declared kong: the declarer draws a replacement and continues the turn. */
 function completeKong(s, seat) {
   s.claim = null;
-  s.phase = 'discard';
   s.turn = seat;
-  drawReplacement(s, seat);
+  if (!drawReplacement(s, seat)) {
+    endExhaustive(s);
+    return;
+  }
+  s.phase = 'discard';
   s.justDrew = true;
 }
 
@@ -870,7 +887,10 @@ function resolveClaims(s) {
   if (puncher !== undefined) {
     if (responses[puncher].type === 'kong') {
       meld(s, puncher, 'kong', [tile, tile, tile, tile], [tile, tile, tile], discarder);
-      drawReplacement(s, puncher);
+      if (!drawReplacement(s, puncher)) {
+        endExhaustive(s);
+        return;
+      }
       s.justDrew = true;
     } else {
       meld(s, puncher, 'pung', [tile, tile, tile], [tile, tile], discarder);
@@ -903,7 +923,7 @@ function meld(s, seat, type, meldTiles, fromHand, discarder) {
 function finishWin(s, seat, selfDrawn, tile, discarder) {
   const robbedKong = !selfDrawn && isRobWindow(s);
   const winningHand = selfDrawn ? [...s.hands[seat]] : [...s.hands[seat], tile];
-  const r = scoreWin({ concealed: winningHand, melds: s.melds[seat] }, buildCtx(s, seat, selfDrawn));
+  const r = scoreWin({ concealed: winningHand, melds: s.melds[seat] }, buildCtx(s, seat, selfDrawn, tile));
   const deltas = settle({ winner: seat, discarder, faan: r.faan, selfDrawn });
   s.scores = s.scores.map((value, i) => value + deltas[i]);
   s.phase = 'over';
@@ -1174,10 +1194,11 @@ function honorPungFaan(tile, mySeatWind, prevailingWind) {
   return f;
 }
 
-/** Guaranteed faan from flowers currently held. */
-function flowerFaan(flowers, seat) {
+/** Guaranteed faan from flowers currently held (own flower follows seat wind). */
+function flowerFaan(flowers, mySeatWind) {
   let f = 0;
-  const own = [`f${seat + 1}`, `f${seat + 5}`];
+  const seatNum = WINDS.indexOf(mySeatWind) + 1;
+  const own = [`f${seatNum}`, `f${seatNum + 4}`];
   for (const fl of flowers) if (own.includes(fl)) f += 1;
   if (['f1', 'f2', 'f3', 'f4'].every((fl) => flowers.includes(fl))) f += 2;
   if (['f5', 'f6', 'f7', 'f8'].every((fl) => flowers.includes(fl))) f += 2;
@@ -1244,7 +1265,7 @@ function chooseHandPlan(view, mySeatWind, allowOrphans = true) {
   }
 
   // Estimate guaranteed faan if we open our hand right now
-  let guaranteedFaan = flowerFaan(view.flowers[view.seat], view.seat);
+  let guaranteedFaan = flowerFaan(view.flowers[view.seat], mySeatWind);
   for (const m of myMelds) {
     if (m.type !== 'chow') {
       guaranteedFaan += honorPungFaan(m.tiles[0], mySeatWind, view.prevailingWind);
@@ -1412,7 +1433,7 @@ function evaluatePostDiscard(hand13, meldList, view, unseen, allowOrphans) {
           prevailingWind: view.prevailingWind,
           flowers: view.flowers[view.seat],
         };
-        const ctxDisc = { ...ctxSelf, selfDrawn: false };
+        const ctxDisc = { ...ctxSelf, selfDrawn: false, winningTile: k };
         const winSelf = scoreWin({ concealed: nextHand, melds: meldList }, ctxSelf);
         const winDisc = scoreWin({ concealed: nextHand, melds: meldList }, ctxDisc);
 
