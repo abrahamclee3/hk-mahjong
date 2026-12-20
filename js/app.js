@@ -385,6 +385,7 @@ function renderDiscards(v) {
 
     river.dataset.listSig = listSig;
     river.dataset.count = String(tiles.length);
+    river.scrollTop = river.scrollHeight;
   }
 }
 
