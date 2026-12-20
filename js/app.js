@@ -15,7 +15,8 @@ import {
 import { groupsEl, tileEl, tilesEl } from './tiles.js';
 
 const HUMAN = 0;
-const AI_DELAY_MS = 380;
+const AI_TURN_DELAY_MS = 450;
+const AI_CALL_DELAY_MS = 750;
 const DISPLAY_NAMES = ['You', 'AI 1', 'AI 2', 'AI 3'];
 const WIND_CHAR = { we: '東', ws: '南', ww: '西', wn: '北' };
 const DIFFICULTY_LABELS = { easy: 'Easy', medium: 'Medium', hard: 'Hard' };
@@ -33,6 +34,7 @@ const ACTION_LABELS = {
 };
 
 let state = null;
+let lastCall = null;
 const $ = (id) => document.getElementById(id);
 
 function el(tag, className, text) {
@@ -92,10 +94,13 @@ function seatTag(seat, dealer) {
   return box;
 }
 
-/** Seats that must respond before the game can move on. */
-function actingSeats(s) {
+/** Single seat to highlight as active on the table (avoids flashing multiple AIs during silent passes). */
+function activeSeats(s) {
   if (s.phase === 'discard') return [s.turn];
-  if (s.phase === 'claim') return [...s.claim.pending];
+  if (s.phase === 'claim') {
+    if (s.claim.pending.includes(HUMAN)) return [HUMAN];
+    return [s.claim.discarder];
+  }
   return [];
 }
 
@@ -103,18 +108,26 @@ function newGame() {
   const minFaan = Number($('min-faan').value);
   const difficulty = getSelectedDifficulty();
   const seed = Math.floor(Math.random() * 2 ** 31);
+  lastCall = null;
   state = createGame({ seed, minFaan, difficulty, dealer: 0, prevailingWind: 'we', scores: [0, 0, 0, 0] });
   step();
 }
 
 function nextRound() {
+  lastCall = null;
   state = nextHand(state);
   step();
 }
 
 function humanAct(action) {
+  lastCall = null;
   state = applyAction(state, HUMAN, action);
-  step();
+  const delay = action.type === 'discard'
+    ? AI_TURN_DELAY_MS
+    : action.type === 'pass'
+      ? 180
+      : 0;
+  step(delay);
 }
 
 /**
@@ -131,23 +144,80 @@ function autoPassForHuman() {
   }
 }
 
-/** Render, then let AI seats act (one at a time) until the human must respond. */
-function step() {
-  autoPassForHuman();
-  render();
-  if (state.phase === 'over') return;
-  const seats = actingSeats(state);
-  if (seats.includes(HUMAN)) return;
-
-  const current = state;
-  const seat = seats[0];
-  setTimeout(() => {
-    if (state !== current) return;
+/**
+ * Resolve all remaining AI claim responses in one step so silent AI passes
+ * never burn extra timer ticks or flash multiple seats.
+ * Returns `{ seat, label }` if an AI claimed Pung/Chow/Kong, otherwise null.
+ */
+function resolveAiClaims() {
+  let call = null;
+  while (state.phase === 'claim' && !state.claim.pending.includes(HUMAN)) {
+    const prevMelds = state.melds.map((m) => m.length);
+    const seat = state.claim.pending[0];
     const view = getPlayerView(state, seat);
     const action = chooseAction(view, getLegalActions(state, seat), state.difficulty);
     state = applyAction(state, seat, action);
-    step();
-  }, AI_DELAY_MS);
+
+    if (state.phase === 'discard') {
+      const melder = [0, 1, 2, 3].find((i) => state.melds[i].length > prevMelds[i]);
+      if (melder !== undefined) {
+        const m = state.melds[melder][state.melds[melder].length - 1];
+        call = {
+          seat: melder,
+          label: m.type === 'kong' ? 'Kong' : m.type === 'pung' ? 'Pung' : 'Chow',
+        };
+      }
+    }
+  }
+  return call;
+}
+
+/** Render, then advance AI turns at one clean beat per discard (pausing on Pung/Chow/Kong calls). */
+function step(delayMs = AI_TURN_DELAY_MS) {
+  autoPassForHuman();
+  render();
+  if (state.phase === 'over') return;
+  if (state.phase === 'discard' && state.turn === HUMAN) return;
+  if (state.phase === 'claim' && state.claim.pending.includes(HUMAN)) return;
+
+  const current = state;
+  setTimeout(() => {
+    if (state !== current) return;
+
+    if (state.phase === 'claim') {
+      const call = resolveAiClaims();
+      if (state.phase === 'over') {
+        lastCall = null;
+        render();
+        return;
+      }
+      if (call) {
+        lastCall = call;
+        step(AI_CALL_DELAY_MS);
+        return;
+      }
+      lastCall = null;
+      if (state.phase === 'discard' && state.turn === HUMAN) {
+        render();
+        return;
+      }
+    }
+
+    if (state.phase === 'discard' && state.turn !== HUMAN) {
+      const seat = state.turn;
+      const view = getPlayerView(state, seat);
+      const action = chooseAction(view, getLegalActions(state, seat), state.difficulty);
+      state = applyAction(state, seat, action);
+
+      if (action.type === 'concealedKong' || action.type === 'addKong') {
+        lastCall = { seat, label: 'Kong' };
+        step(AI_CALL_DELAY_MS);
+        return;
+      }
+      lastCall = null;
+      step(AI_TURN_DELAY_MS);
+    }
+  }, delayMs);
 }
 
 function render() {
@@ -166,7 +236,7 @@ function render() {
  * with round wind, wall count, min faan, AI difficulty, and active turn in the core.
  */
 function renderCompass(v) {
-  const active = v.phase === 'over' ? [] : actingSeats(state);
+  const active = v.phase === 'over' ? [] : activeSeats(state);
 
   for (const seat of [0, 1, 2, 3]) {
     const cell = $(`compass-seat-${seat}`);
@@ -189,11 +259,23 @@ function renderCompass(v) {
 
   const core = $('compass-core');
   let phaseText = v.turn === HUMAN ? 'Your turn' : `${DISPLAY_NAMES[v.turn]}`;
-  if (v.phase === 'over') phaseText = 'Hand over';
-  else if (v.phase === 'claim' && v.claim.kind !== 'discard') phaseText = `${DISPLAY_NAMES[v.claim.discarder]} kong`;
-  else if (v.phase === 'claim') phaseText = 'Claim';
+  let turnClass = v.turn === HUMAN && v.phase === 'discard' ? ' is-yours' : '';
 
-  const coreSig = `${v.prevailingWind}|${v.wallRemaining}|${v.minFaan}|${v.difficulty}|${phaseText}`;
+  if (v.phase === 'over') {
+    phaseText = 'Hand over';
+    turnClass = '';
+  } else if (v.phase === 'claim' && v.claim.pending.includes(HUMAN)) {
+    phaseText = v.claim.kind !== 'discard' ? 'Rob kong?' : 'Claim?';
+    turnClass = ' is-yours';
+  } else if (lastCall) {
+    phaseText = `${DISPLAY_NAMES[lastCall.seat]} ${lastCall.label}!`;
+    turnClass = ' is-call';
+  } else if (v.phase === 'claim') {
+    phaseText = v.claim.discarder === HUMAN ? 'Your discard' : `${DISPLAY_NAMES[v.claim.discarder]}`;
+    turnClass = '';
+  }
+
+  const coreSig = `${v.prevailingWind}|${v.wallRemaining}|${v.minFaan}|${v.difficulty}|${phaseText}|${turnClass}`;
   if (core.dataset.sig === coreSig) return;
   core.dataset.sig = coreSig;
 
@@ -202,7 +284,7 @@ function renderCompass(v) {
     el('div', 'core-round', `${WIND_CHAR[v.prevailingWind]} Round`),
     el('div', 'core-wall', `${v.wallRemaining}`),
     el('div', 'core-wall-label', 'Wall left'),
-    el('div', `core-turn${v.turn === HUMAN && v.phase === 'discard' ? ' is-yours' : ''}`, phaseText),
+    el('div', `core-turn${turnClass}`, phaseText),
     el('div', 'core-meta', `Min ${v.minFaan} · AI ${diffLabel}`),
   );
 }
@@ -212,7 +294,7 @@ function renderCompass(v) {
  * Uses signature checks so unchanged opponent hands & melds are NEVER rebuilt.
  */
 function renderOpponents(v) {
-  const active = v.phase === 'over' ? [] : actingSeats(state);
+  const active = v.phase === 'over' ? [] : activeSeats(state);
 
   for (const seat of [1, 2, 3]) {
     const panel = $(`seat-${seat}`);
@@ -312,7 +394,7 @@ function renderDiscards(v) {
  */
 function renderHand(v) {
   const myArea = $('seat-0');
-  const isMyTurn = v.phase !== 'over' && actingSeats(state).includes(HUMAN);
+  const isMyTurn = v.phase !== 'over' && activeSeats(state).includes(HUMAN);
   myArea.classList.toggle('is-active', isMyTurn);
 
   const discardable = new Set(
