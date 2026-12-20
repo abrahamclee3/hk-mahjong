@@ -345,6 +345,18 @@ div[hidden] {
   color: #fff;
 }
 
+.edge-score {
+  font-size: 0.66rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--ivory);
+  opacity: 0.92;
+}
+
+.edge.is-active .edge-score {
+  color: #fff;
+}
+
 .dealer-dot {
   display: inline-flex;
   align-items: center;
@@ -432,7 +444,7 @@ div[hidden] {
   align-items: center;
 }
 
-/* ---------- Center Arena (Wide Rivers + Sleek Dark Compass) ---------- */
+/* ---------- Open Center Arena (Upper Status Strip + 4 Spacious Discard Rivers) ---------- */
 
 .arena {
   grid-area: arena;
@@ -440,19 +452,58 @@ div[hidden] {
   min-width: 0;
   overflow: hidden;
   display: grid;
-  grid-template-columns: minmax(120px, 1fr) minmax(240px, 1.4fr) minmax(120px, 1fr);
-  grid-template-rows: minmax(0, 1fr) 152px minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr);
   grid-template-areas:
-    "river-left river-top    river-right"
-    "river-left compass      river-right"
-    "river-left river-bottom river-right";
-  gap: 6px;
+    "status       status"
+    "river-top    river-top"
+    "river-left   river-right"
+    "river-bottom river-bottom";
+  gap: 5px;
   align-items: stretch;
   justify-items: stretch;
   padding: 5px;
   border-radius: 10px;
   background: rgba(5, 13, 13, 0.34);
   border: 1px solid rgba(180, 216, 208, 0.08);
+}
+
+.table-status {
+  grid-area: status;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 2px 8px;
+  border-radius: 7px;
+  background: rgba(7, 17, 17, 0.58);
+  border: 1px solid rgba(180, 216, 208, 0.12);
+  font-size: 0.72rem;
+  line-height: 1.2;
+}
+
+.ts-round {
+  font-family: var(--font-display);
+  font-weight: 700;
+  color: #f4dcb2;
+  white-space: nowrap;
+}
+
+.ts-wall {
+  font-weight: 800;
+  color: #8fe6f7;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.ts-meta {
+  font-size: 0.66rem;
+  color: var(--ivory-muted);
+  white-space: nowrap;
+}
+
+.table-status .core-turn {
+  margin-top: 0;
 }
 
 .river {
@@ -478,7 +529,7 @@ div[hidden] {
 .river-top {
   grid-area: river-top;
   justify-content: center;
-  align-content: flex-end;
+  align-content: flex-start;
 }
 
 .river-bottom {
@@ -489,13 +540,13 @@ div[hidden] {
 
 .river-left {
   grid-area: river-left;
-  justify-content: flex-end;
+  justify-content: flex-start;
   align-content: flex-start;
 }
 
 .river-right {
   grid-area: river-right;
-  justify-content: flex-start;
+  justify-content: flex-end;
   align-content: flex-start;
 }
 
@@ -1280,8 +1331,8 @@ th {
   :root {
     --tile-xs-w: 19px;
     --tile-xs-h: 25px;
-    --tile-sm-w: 20px;
-    --tile-sm-h: 27px;
+    --tile-sm-w: 22px;
+    --tile-sm-h: 29px;
     --tile-md-w: 34px;
     --tile-md-h: 45px;
     --tile-lg-w: clamp(36px, 11.5vw, 45px);
@@ -1386,11 +1437,36 @@ th {
   }
 
   .arena {
-    grid-template-columns: 56px minmax(0, 1fr) 56px;
-    grid-template-rows: minmax(0, 1fr) 106px minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr);
     gap: 4px;
     padding: 4px;
     border-radius: 8px;
+  }
+
+  .table-status {
+    gap: 6px;
+    padding: 2px 6px;
+    font-size: 0.66rem;
+  }
+
+  .ts-meta {
+    display: none;
+  }
+
+  .edge-left .edge-meta,
+  .edge-right .edge-meta {
+    flex-direction: column;
+    gap: 1px;
+    padding: 3px 4px;
+    border-radius: 7px;
+    font-size: 0.6rem;
+    line-height: 1.1;
+  }
+
+  .edge-left .edge-score,
+  .edge-right .edge-score {
+    font-size: 0.58rem;
   }
 
   .river {
@@ -1531,8 +1607,8 @@ th {
   }
 
   .arena {
-    grid-template-columns: 48px minmax(0, 1fr) 48px;
-    grid-template-rows: minmax(0, 1fr) 92px minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr);
     gap: 3px;
     padding: 3px;
   }
