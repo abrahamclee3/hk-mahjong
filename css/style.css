@@ -572,6 +572,11 @@ div[hidden] {
   color: #1c1208;
 }
 
+.core-turn.is-call {
+  background: #d96b38;
+  color: #fff8ee;
+}
+
 .core-meta {
   font-size: 0.6rem;
   color: rgba(246, 239, 226, 0.65);
