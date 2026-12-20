@@ -95,7 +95,7 @@ function dotFace(rank) {
   return DOT_LAYOUT[rank].map(([x, y, c]) => dotPip(x, y, r, c)).join('');
 }
 
-// Bamboo (索子): [x, y, color] stick centers
+// Bamboo (索子): [x, y, color, angle?] stick centers
 const STICK_LAYOUT = {
   2: [[30, 21, BLUE], [30, 59, GREEN]],
   3: [[30, 20, BLUE], [20, 58, GREEN], [40, 58, GREEN]],
@@ -104,25 +104,28 @@ const STICK_LAYOUT = {
   6: [[15, 22, GREEN], [30, 22, GREEN], [45, 22, GREEN], [15, 58, BLUE], [30, 58, BLUE], [45, 58, BLUE]],
   7: [[30, 14, RED], [15, 42, GREEN], [30, 42, BLUE], [45, 42, GREEN],
     [15, 65, GREEN], [30, 65, BLUE], [45, 65, GREEN]],
-  8: [[13, 22, GREEN], [24, 22, GREEN], [36, 22, GREEN], [47, 22, GREEN],
-    [13, 58, BLUE], [24, 58, BLUE], [36, 58, BLUE], [47, 58, BLUE]],
+  8: [
+    [12.5, 22, GREEN, 0], [24.2, 22, GREEN, -30], [35.8, 22, GREEN, 30], [47.5, 22, GREEN, 0],
+    [12.5, 58, GREEN, 0], [24.2, 58, GREEN, 30], [35.8, 58, GREEN, -30], [47.5, 58, GREEN, 0],
+  ],
   9: [[15, 14, GREEN], [30, 14, RED], [45, 14, BLUE],
     [15, 40, GREEN], [30, 40, RED], [45, 40, BLUE],
     [15, 66, GREEN], [30, 66, RED], [45, 66, BLUE]],
 };
 
-function stick(x, y, color, compact = false) {
+function stick(x, y, color, compact = false, angle = 0) {
   const h = compact ? 17 : 20;
   const half = h / 2;
   const w = compact ? 6.4 : 7.2;
   const hw = w / 2;
-  return `<path d="M${x - hw} ${y - half + 2} Q${x} ${y - half - 1} ${x + hw} ${y - half + 2} `
+  const inner = `<path d="M${x - hw} ${y - half + 2} Q${x} ${y - half - 1} ${x + hw} ${y - half + 2} `
     + `L${x + hw - 1.1} ${y - 1.2} L${x + hw} ${y} L${x + hw - 1.1} ${y + 1.2} `
     + `L${x + hw} ${y + half - 2} Q${x} ${y + half + 1} ${x - hw} ${y + half - 2} `
     + `L${x - hw + 1.1} ${y + 1.2} L${x - hw} ${y} L${x - hw + 1.1} ${y - 1.2} Z" fill="${color}"/>`
     + `<line x1="${x - hw + 0.6}" y1="${y}" x2="${x + hw - 0.6}" y2="${y}" stroke="${IVORY}" stroke-width="1.3"/>`
     + `<line x1="${x}" y1="${y - half + 3.2}" x2="${x}" y2="${y - 2.3}" stroke="${IVORY}" stroke-width="1.1" stroke-linecap="round" opacity="0.85"/>`
     + `<line x1="${x}" y1="${y + 2.3}" x2="${x}" y2="${y + half - 3.2}" stroke="${IVORY}" stroke-width="1.1" stroke-linecap="round" opacity="0.85"/>`;
+  return angle ? `<g transform="rotate(${angle} ${x} ${y})">${inner}</g>` : inner;
 }
 
 function bambooFace(rank) {
@@ -141,7 +144,7 @@ function bambooFace(rank) {
       + `<path d="M26 58 L24 68 M34 58 L36 68 M21 68 L28 68 M32 68 L39 68" stroke="${GOLD}" stroke-width="1.8" stroke-linecap="round"/>`;
   }
   const compact = rank === 7 || rank === 9;
-  return STICK_LAYOUT[rank].map(([x, y, c]) => stick(x, y, c, compact)).join('');
+  return STICK_LAYOUT[rank].map(([x, y, c, angle = 0]) => stick(x, y, c, compact, angle)).join('');
 }
 
 const WIND_CHARS = { we: ['東', 'E'], ws: ['南', 'S'], ww: ['西', 'W'], wn: ['北', 'N'] };
