@@ -102,7 +102,7 @@ div[hidden] {
   align-items: center;
   flex-wrap: wrap;
   gap: 8px 14px;
-  padding: 7px 14px;
+  padding: max(7px, env(safe-area-inset-top)) 14px 7px;
   background: rgba(7, 17, 17, 0.92);
   border-bottom: 1px solid var(--rim-subtle);
   z-index: 5;
@@ -248,7 +248,7 @@ div[hidden] {
   display: flex;
   justify-content: center;
   align-items: stretch;
-  padding: 6px 10px 8px;
+  padding: 6px 10px max(8px, env(safe-area-inset-bottom));
 }
 
 .table-frame {
@@ -440,12 +440,12 @@ div[hidden] {
   min-width: 0;
   overflow: hidden;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 152px minmax(0, 1fr);
+  grid-template-columns: minmax(120px, 1fr) minmax(240px, 1.4fr) minmax(120px, 1fr);
   grid-template-rows: minmax(0, 1fr) 152px minmax(0, 1fr);
   grid-template-areas:
-    "river-top    river-top    river-top"
-    "river-left   compass      river-right"
-    "river-bottom river-bottom river-bottom";
+    "river-left river-top    river-right"
+    "river-left compass      river-right"
+    "river-left river-bottom river-right";
   gap: 6px;
   align-items: stretch;
   justify-items: stretch;
@@ -1280,8 +1280,8 @@ th {
   :root {
     --tile-xs-w: 19px;
     --tile-xs-h: 25px;
-    --tile-sm-w: 23px;
-    --tile-sm-h: 31px;
+    --tile-sm-w: 20px;
+    --tile-sm-h: 27px;
     --tile-md-w: 34px;
     --tile-md-h: 45px;
     --tile-lg-w: clamp(36px, 11.5vw, 45px);
@@ -1289,7 +1289,7 @@ th {
   }
 
   .topbar {
-    padding: 5px 9px;
+    padding: max(5px, env(safe-area-inset-top)) 9px 5px;
     gap: 5px 8px;
   }
 
@@ -1331,7 +1331,7 @@ th {
   }
 
   .table-stage {
-    padding: 3px;
+    padding: 3px 3px max(4px, env(safe-area-inset-bottom));
   }
 
   .table-frame {
@@ -1386,7 +1386,7 @@ th {
   }
 
   .arena {
-    grid-template-columns: minmax(0, 1fr) 106px minmax(0, 1fr);
+    grid-template-columns: 56px minmax(0, 1fr) 56px;
     grid-template-rows: minmax(0, 1fr) 106px minmax(0, 1fr);
     gap: 4px;
     padding: 4px;
@@ -1501,8 +1501,8 @@ th {
   :root {
     --tile-xs-w: 16px;
     --tile-xs-h: 22px;
-    --tile-sm-w: 20px;
-    --tile-sm-h: 27px;
+    --tile-sm-w: 18px;
+    --tile-sm-h: 24px;
     --tile-lg-w: clamp(33px, 10.7vw, 39px);
     --tile-lg-h: calc(var(--tile-lg-w) * 1.32);
   }
@@ -1531,7 +1531,7 @@ th {
   }
 
   .arena {
-    grid-template-columns: minmax(0, 1fr) 92px minmax(0, 1fr);
+    grid-template-columns: 48px minmax(0, 1fr) 48px;
     grid-template-rows: minmax(0, 1fr) 92px minmax(0, 1fr);
     gap: 3px;
     padding: 3px;
